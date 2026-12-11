@@ -304,6 +304,9 @@ message Witness {
   int64 latestBlockNum = 7;
   int64 latestSlotNum = 8;
   bool isJobs = 9;
+  // PQ signer of the latest accepted block produced by this witness.
+  bytes latest_pq_signer_address = 10;
+  PQScheme latest_pq_scheme = 11;
 }
 
 // Vote Change

@@ -51,6 +51,7 @@ public class ConfigLoader {
         snapshot.allowTvmOsaka = ds.getAllowTvmOsaka() == 1;
         snapshot.allowHardenResourceCalculation = ds.getAllowHardenResourceCalculation() == 1;
         snapshot.allowFnDsa512 = ds.getAllowFnDsa512() == 1;
+        snapshot.forbidEcdsaSign = ds.forbidEcdsaSign();
         snapshot.allowMlDsa44 = ds.getAllowMlDsa44() == 1;
         snapshot.allowStrictEcdsaValidation = ds.getAllowStrictEcdsaValidation() == 1;
         snapshot.allowOptimizeTvmStorageKey = ds.allowOptimizeTvmStorageKey();

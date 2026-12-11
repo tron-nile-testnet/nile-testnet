@@ -4,12 +4,13 @@ import static org.mockito.Mockito.mock;
 
 import com.google.protobuf.ByteString;
 import java.lang.reflect.Field;
+import java.util.Collections;
+import java.util.List;
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.Test;
 import org.mockito.Mockito;
 import org.tron.common.TestConstants;
-import org.tron.common.parameter.CommonParameter;
 import org.tron.consensus.ConsensusDelegate;
 import org.tron.consensus.dpos.DposService;
 import org.tron.consensus.dpos.DposSlot;
@@ -26,6 +27,22 @@ public class DposServiceTest {
   @AfterClass
   public static void destroy() {
     Args.clearParam();
+  }
+
+  @Test
+  public void testSchedulesNewWitnessAfterEcdsaRetirement() throws Exception {
+    ConsensusDelegate delegate = mock(ConsensusDelegate.class);
+    DynamicPropertiesStore store = mock(DynamicPropertiesStore.class);
+    Mockito.when(delegate.getDynamicPropertiesStore()).thenReturn(store);
+    Mockito.when(store.forbidEcdsaSign()).thenReturn(true);
+    Field field = service.getClass().getDeclaredField("consensusDelegate");
+    field.setAccessible(true);
+    field.set(service, delegate);
+
+    List<ByteString> elected = Collections.singletonList(ByteString.copyFrom(new byte[21]));
+    service.updateWitness(elected);
+
+    Mockito.verify(delegate).saveActiveWitnesses(elected);
   }
 
   @Test

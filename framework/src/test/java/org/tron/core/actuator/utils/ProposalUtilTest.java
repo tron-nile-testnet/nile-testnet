@@ -2,6 +2,8 @@ package org.tron.core.actuator.utils;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.google.protobuf.ByteString;
 import java.util.ArrayList;
@@ -1042,18 +1044,37 @@ public class ProposalUtilTest extends BaseTest {
 
   @Test
   public void blockVersionCheck() {
-    // Block version 40 advertises VERSION_4_8_3_PQ1: the CLOSE_EXCHANGE
-    // fork is live-ready. Activation still requires the 80% witness fork voting of
-    // VERSION_4_8_3_PQ1, and closing exchanges additionally requires a committee proposal, so
-    // the version bump alone does not change consensus behaviour.
-    Assert.assertEquals(41, Parameter.ChainConstant.BLOCK_VERSION);
+    Assert.assertEquals(39, ForkBlockVersionEnum.VERSION_4_8_2_3_PQ1.getValue());
     Assert.assertEquals(40, ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue());
+    Assert.assertEquals(41, ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
+    Assert.assertEquals(42, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(Parameter.ChainConstant.BLOCK_VERSION,
-        ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
-    // The previous hard fork stays strictly below the advertised block version.
-    Assert.assertTrue("VERSION_4_8_2_4_PQ1 must be below BLOCK_VERSION",
-        ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue()
-            < Parameter.ChainConstant.BLOCK_VERSION);
+        ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue());
+    Assert.assertEquals(80, ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getHardForkRate());
+    Assert.assertEquals(1000L, ProposalType.ALLOW_FN_DSA_512.getCode());
+    Assert.assertEquals(1001L, ProposalType.ALLOW_ML_DSA_44.getCode());
+    Assert.assertEquals(1003L, ProposalType.FORBID_ECDSA_SIGN.getCode());
+  }
+
+  @Test
+  public void forbidEcdsaSignRequiresForkAndOnlyAllowsStateChanges() throws Exception {
+    ForkController fork = mock(ForkController.class);
+    DynamicPropertiesStore store = mock(DynamicPropertiesStore.class);
+    long code = ProposalType.FORBID_ECDSA_SIGN.getCode();
+    assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(store, fork, code, 1));
+
+    when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)).thenReturn(true);
+    assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(store, fork, code, 2));
+    assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(store, fork, code, 0));
+    ProposalUtil.validator(store, fork, code, 1);
+
+    when(store.getForbidEcdsaSign()).thenReturn(1L);
+    assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(store, fork, code, 1));
+    ProposalUtil.validator(store, fork, code, 0);
   }
 
   @Test

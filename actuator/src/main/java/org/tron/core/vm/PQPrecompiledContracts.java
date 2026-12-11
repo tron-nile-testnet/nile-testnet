@@ -740,6 +740,9 @@ public class PQPrecompiledContracts {
         int pqPkArrayWord = words[6].intValueSafe() / WORD_SIZE;
 
         int ecdsaCnt = words[ecdsaArrayWord].intValueSafe();
+        if (ecdsaCnt != 0 && VMConfig.forbidEcdsaSign()) {
+          return Pair.of(false, EMPTY_BYTE_ARRAY);
+        }
         int schemeCnt = words[schemeArrayWord].intValueSafe();
         int pqSigCnt = words[pqSigArrayWord].intValueSafe();
         int pqPkCnt = words[pqPkArrayWord].intValueSafe();

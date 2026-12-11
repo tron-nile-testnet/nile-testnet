@@ -793,6 +793,34 @@ public class OperationsTest extends BaseTest {
   }
 
   @Test
+  public void testDisabledSignaturePrecompileSkipsInputCopy() throws ContractValidateException {
+    InternalTransaction transaction = new InternalTransaction(
+        Protocol.Transaction.getDefaultInstance(), InternalTransaction.TrxType.TRX_UNKNOWN_TYPE);
+    int inputOffset = 32;
+    int inputSize = 1024 * 1024;
+    int forwardedEnergy = 10000;
+    ProgramInvokeMockImpl callInvoke = new ProgramInvokeMockImpl();
+    callInvoke.setEnergyLimit(forwardedEnergy);
+    Program disabledCall = Mockito.spy(new Program(new byte[0], new byte[0], callInvoke,
+        transaction));
+    MessageCall call = new MessageCall(
+        Op.STATICCALL, new DataWord(forwardedEnergy),
+        new DataWord(1), DataWord.ZERO(),
+        new DataWord(inputOffset), new DataWord(inputSize),
+        DataWord.ZERO(), DataWord.ZERO(),
+        DataWord.ZERO(), false);
+    disabledCall.spendEnergy(forwardedEnergy, "STATICCALL");
+
+    disabledCall.callToPrecompiledAddress(
+        call, new PrecompiledContracts.DisabledSignatureVerification());
+
+    Mockito.verify(disabledCall, Mockito.never()).memoryChunk(inputOffset, inputSize);
+    assertEquals(inputOffset + inputSize, disabledCall.getMemSize());
+    assertEquals(DataWord.ZERO(), disabledCall.getStack().pop());
+    assertEquals(forwardedEnergy, disabledCall.getResult().getEnergyUsed());
+  }
+
+  @Test
   public void testCreate2MaxDepthWithOsakaOnly() throws ContractValidateException {
     boolean allowTvmCompatibleEvm = VMConfig.allowTvmCompatibleEvm();
     boolean allowTvmOsaka = VMConfig.allowTvmOsaka();

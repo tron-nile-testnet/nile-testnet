@@ -469,6 +469,9 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
   private static boolean validateSignature(Transaction transaction,
       byte[] hash, AccountStore accountStore, DynamicPropertiesStore dynamicPropertiesStore)
       throws PermissionException, SignatureException, SignatureFormatException {
+    if (hasForbiddenEcdsaSignature(transaction, dynamicPropertiesStore)) {
+      throw new SignatureFormatException("ECDSA transaction signatures are disabled");
+    }
     Transaction.Contract contract = transaction.getRawData().getContractList().get(0);
     int permissionId = contract.getPermissionId();
     byte[] owner = getOwner(contract);
@@ -625,6 +628,7 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
   public boolean validatePubSignature(AccountStore accountStore,
       DynamicPropertiesStore dynamicPropertiesStore)
       throws ValidateSignatureException {
+    enforceSignaturePolicy(dynamicPropertiesStore);
     if (!isVerified) {
 
       if (this.transaction.getPqAuthSigCount() > 0 &&
@@ -755,6 +759,7 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
    */
   public synchronized boolean validateSignature(AccountStore accountStore,
       DynamicPropertiesStore dynamicPropertiesStore) throws ValidateSignatureException {
+    enforceSignaturePolicy(dynamicPropertiesStore);
     if (!isVerified) {
       //Do not support multi contracts in one transaction
       Transaction.Contract contract = this.getInstance().getRawData().getContract(0);
@@ -774,6 +779,26 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
       isVerified = true;
     }
     return true;
+  }
+
+  public static boolean hasForbiddenEcdsaSignature(Transaction transaction,
+      DynamicPropertiesStore dynamicPropertiesStore) {
+    return transaction.getSignatureCount() > 0 && dynamicPropertiesStore.forbidEcdsaSign();
+  }
+
+  private void enforceSignaturePolicy(DynamicPropertiesStore dynamicPropertiesStore)
+      throws ValidateSignatureException {
+    if (hasForbiddenEcdsaSignature(transaction, dynamicPropertiesStore)) {
+      throw new ValidateSignatureException("ECDSA transaction signatures are disabled");
+    }
+    if (isVerified && transaction.getPqAuthSigCount() > 0
+        && dynamicPropertiesStore.forbidEcdsaSign()) {
+      for (PQAuthSig signature : transaction.getPqAuthSigList()) {
+        if (!dynamicPropertiesStore.isPqSchemeAllowed(signature.getScheme())) {
+          throw new ValidateSignatureException(signature.getScheme() + " is not allowed");
+        }
+      }
+    }
   }
 
   public synchronized void setVerified(boolean verified) {
