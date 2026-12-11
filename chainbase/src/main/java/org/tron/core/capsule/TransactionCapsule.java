@@ -791,8 +791,7 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
     if (hasForbiddenEcdsaSignature(transaction, dynamicPropertiesStore)) {
       throw new ValidateSignatureException("ECDSA transaction signatures are disabled");
     }
-    if (isVerified && transaction.getPqAuthSigCount() > 0
-        && dynamicPropertiesStore.forbidEcdsaSign()) {
+    if (isVerified && transaction.getPqAuthSigCount() > 0) {
       for (PQAuthSig signature : transaction.getPqAuthSigList()) {
         if (!dynamicPropertiesStore.isPqSchemeAllowed(signature.getScheme())) {
           throw new ValidateSignatureException(signature.getScheme() + " is not allowed");

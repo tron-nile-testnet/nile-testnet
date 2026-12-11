@@ -261,17 +261,27 @@ public class WalletMockTest {
     Protocol.Transaction legacy = Protocol.Transaction.newBuilder()
         .addSignature(ByteString.copyFrom(new byte[65])).build();
     Protocol.Transaction mixed = pqOnly.toBuilder().addSignature(legacy.getSignature(0)).build();
-    for (Protocol.Transaction transaction : new Protocol.Transaction[] {legacy, mixed}) {
-      GrpcAPI.Return result = wallet.broadcastTransaction(transaction);
-      assertEquals(GrpcAPI.Return.response_code.SIGERROR, result.getCode());
-      assertTrue(result.getMessage().toStringUtf8()
-          .contains("ECDSA transaction signatures are disabled"));
-    }
-    Mockito.verifyNoInteractions(delegate);
+    boolean metricsEnabled = Args.getInstance().isMetricsPrometheusEnable();
+    Args.getInstance().setMetricsPrometheusEnable(true);
+    try {
+      String source = MetricLabels.Counter.TX_REJECT_API;
+      String reason = MetricLabels.Counter.TX_REJECT_ECDSA_DISABLED;
+      double before = rejectedTransactions(source, reason);
+      for (Protocol.Transaction transaction : new Protocol.Transaction[] {legacy, mixed}) {
+        GrpcAPI.Return result = wallet.broadcastTransaction(transaction);
+        assertEquals(GrpcAPI.Return.response_code.SIGERROR, result.getCode());
+        assertTrue(result.getMessage().toStringUtf8()
+            .contains("ECDSA transaction signatures are disabled"));
+      }
+      Mockito.verifyNoInteractions(delegate);
 
-    when(delegate.isBlockUnsolidified()).thenReturn(true);
-    assertEquals(GrpcAPI.Return.response_code.BLOCK_UNSOLIDIFIED,
-        wallet.broadcastTransaction(pqOnly).getCode());
+      when(delegate.isBlockUnsolidified()).thenReturn(true);
+      assertEquals(GrpcAPI.Return.response_code.BLOCK_UNSOLIDIFIED,
+          wallet.broadcastTransaction(pqOnly).getCode());
+      assertEquals(before + 2, rejectedTransactions(source, reason), 0);
+    } finally {
+      Args.getInstance().setMetricsPrometheusEnable(metricsEnabled);
+    }
   }
 
   @Test
@@ -351,9 +361,13 @@ public class WalletMockTest {
   }
 
   private double rejectedTransactions(String source) {
+    return rejectedTransactions(source, MetricLabels.Counter.TX_REJECT_INVALID_SIGNATURE_LENGTH);
+  }
+
+  private double rejectedTransactions(String source, String reason) {
     Double value = CollectorRegistry.defaultRegistry.getSampleValue(
         MetricKeys.Counter.TX_REJECT + "_total", new String[]{"source", "reason"},
-        new String[]{source, MetricLabels.Counter.TX_REJECT_INVALID_SIGNATURE_LENGTH});
+        new String[]{source, reason});
     return value == null ? 0 : value;
   }
 

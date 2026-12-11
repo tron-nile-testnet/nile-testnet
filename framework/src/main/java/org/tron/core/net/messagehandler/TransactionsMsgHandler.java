@@ -110,6 +110,7 @@ public class TransactionsMsgHandler implements TronMsgHandler {
     int trxHandlePoolQueueSize = 0;
     int dropSmartContractCount = 0;
     int oversizedCount = 0;
+    int forbiddenEcdsaCount = 0;
     DynamicPropertiesStore properties = chainBaseManager.getDynamicPropertiesStore();
     for (Transaction trx : transactionsMessage.getTransactions().getTransactionsList()) {
       if (isClosed) {
@@ -118,6 +119,7 @@ public class TransactionsMsgHandler implements TronMsgHandler {
       }
       // Peers can be on either side of the activation block. Drop just this transaction.
       if (TransactionCapsule.hasForbiddenEcdsaSignature(trx, properties)) {
+        forbiddenEcdsaCount++;
         continue;
       }
       TransactionCapsule capsule = new TransactionCapsule(trx);
@@ -151,6 +153,10 @@ public class TransactionsMsgHandler implements TronMsgHandler {
       }
     }
 
+    if (forbiddenEcdsaCount > 0) {
+      Metrics.counterInc(MetricKeys.Counter.TX_REJECT, forbiddenEcdsaCount,
+          MetricLabels.Counter.TX_REJECT_P2P, MetricLabels.Counter.TX_REJECT_ECDSA_DISABLED);
+    }
     if (dropSmartContractCount > 0) {
       logger.warn("Add smart contract failed, drop count: {}, queueSize {}:{}",
           dropSmartContractCount, smartContractQueueSize, trxHandlePoolQueueSize);

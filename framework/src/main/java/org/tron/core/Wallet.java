@@ -525,6 +525,8 @@ public class Wallet {
     try {
       DynamicPropertiesStore properties = chainBaseManager.getDynamicPropertiesStore();
       if (TransactionCapsule.hasForbiddenEcdsaSignature(signedTransaction, properties)) {
+        Metrics.counterInc(MetricKeys.Counter.TX_REJECT, 1, MetricLabels.Counter.TX_REJECT_API,
+            MetricLabels.Counter.TX_REJECT_ECDSA_DISABLED);
         throw new ValidateSignatureException("ECDSA transaction signatures are disabled");
       }
 

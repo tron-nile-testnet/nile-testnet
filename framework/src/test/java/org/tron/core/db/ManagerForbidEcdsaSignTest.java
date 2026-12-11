@@ -27,6 +27,7 @@ import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.capsule.WitnessCapsule;
 import org.tron.core.exception.ValidateSignatureException;
 import org.tron.core.store.DynamicPropertiesStore;
+import org.tron.core.utils.PqWitnessReadiness;
 import org.tron.protos.Protocol.Account;
 import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.PQScheme;
@@ -68,6 +69,29 @@ public class ManagerForbidEcdsaSignTest extends BaseMethodTest {
       addWitness(ByteString.copyFrom(address), true);
     }
     dbManager.getWitnessScheduleStore().saveActiveWitnesses(schedule);
+  }
+
+  @Test
+  public void countsPqWitnessUsingCurrentWitnessPermission() {
+    properties.saveAllowMultiSign(1);
+    byte[] accountKey = pqAddress.toByteArray();
+    ByteString witnessKey = schedule.get(2);
+    Account account = dbManager.getAccountStore().get(accountKey).getInstance();
+    dbManager.getAccountStore().put(accountKey, new AccountCapsule(account.toBuilder()
+        .setWitnessPermission(AccountCapsule.createDefaultWitnessPermission(witnessKey)).build()));
+
+    WitnessCapsule witness = dbManager.getWitnessStore().get(accountKey);
+    witness.setLatestPqSigner(witnessKey, PQScheme.ML_DSA_44);
+    dbManager.getWitnessStore().put(accountKey, witness);
+    assertEquals(1, countPqWitness(pqAddress));
+
+    witness.setLatestPqSigner(pqAddress, PQScheme.ML_DSA_44);
+    dbManager.getWitnessStore().put(accountKey, witness);
+    assertEquals("A signer matching only the SR address must be skipped", 0,
+        countPqWitness(pqAddress));
+
+    dbManager.getAccountStore().delete(accountKey);
+    assertEquals("A witness with a missing account must be skipped", 0, countPqWitness(pqAddress));
   }
 
   @Test
@@ -114,6 +138,23 @@ public class ManagerForbidEcdsaSignTest extends BaseMethodTest {
     mixed.setVerified(true);
     assertThrows(ValidateSignatureException.class,
         () -> mixed.validateSignature(dbManager.getAccountStore(), properties));
+  }
+
+  @Test
+  public void rejectsCachedPqTransactionWhenItsSchemeIsDisabled() throws Exception {
+    assertFalse(properties.forbidEcdsaSign());
+    properties.saveAllowFnDsa512(1);
+    TransferContract transfer = TransferContract.newBuilder()
+        .setOwnerAddress(pqAddress).setToAddress(legacyAddress).setAmount(1).build();
+    TransactionCapsule unsigned = new TransactionCapsule(transfer, ContractType.TransferContract);
+    TransactionCapsule transaction = new TransactionCapsule(unsigned.getInstance().toBuilder()
+        .addPqAuthSig(signPq(unsigned.getTransactionId().getBytes())).build());
+    assertTrue(transaction.validateSignature(dbManager.getAccountStore(), properties));
+    assertTrue(transaction.isVerified());
+
+    properties.saveAllowMlDsa44(0);
+    assertThrows(ValidateSignatureException.class,
+        () -> transaction.validateSignature(dbManager.getAccountStore(), properties));
   }
 
   @Test
@@ -164,6 +205,11 @@ public class ManagerForbidEcdsaSignTest extends BaseMethodTest {
     assertEquals(forkHead.getBlockId(), chainBaseManager.getHeadBlockId());
     assertFalse(properties.forbidEcdsaSign());
     assertEquals(State.PENDING, proposalState(1));
+  }
+
+  private int countPqWitness(ByteString address) {
+    return PqWitnessReadiness.count(Collections.singletonList(address), dbManager.getWitnessStore(),
+        dbManager.getAccountStore(), properties);
   }
 
   private void addWitness(ByteString address, boolean pqReady) {

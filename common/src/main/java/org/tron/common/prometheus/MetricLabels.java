@@ -34,6 +34,7 @@ public class MetricLabels {
     public static final String TX_REJECT_P2P = "p2p";
     public static final String TX_REJECT_API = "api";
     public static final String TX_REJECT_INVALID_SIGNATURE_LENGTH = "invalid_signature_length";
+    public static final String TX_REJECT_ECDSA_DISABLED = "ecdsa_disabled";
     public static final String SR_ADD = "add";
     public static final String SR_REMOVE = "remove";
 
