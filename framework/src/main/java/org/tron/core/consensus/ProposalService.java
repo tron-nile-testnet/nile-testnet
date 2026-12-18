@@ -414,8 +414,23 @@ public class ProposalService extends ProposalUtil {
               .saveAllowHardenExchangeCalculation(entry.getValue());
           break;
         }
+        case ALLOW_TVM_FN_DSA_512: {
+          manager.getDynamicPropertiesStore().saveAllowTvmFnDsa512(entry.getValue());
+          break;
+        }
+        case ALLOW_TVM_ML_DSA_44: {
+          manager.getDynamicPropertiesStore().saveAllowTvmMlDsa44(entry.getValue());
+          break;
+        }
         case ALLOW_FN_DSA_512: {
-          manager.getDynamicPropertiesStore().saveAllowFnDsa512(entry.getValue());
+          DynamicPropertiesStore store = manager.getDynamicPropertiesStore();
+          // Preserve the old TVM value before the first native change after PQ2.
+          // An explicit TVM vote wins in either parameter order, including an explicit zero.
+          if (!store.hasAllowTvmFnDsa512() && manager.getChainBaseManager()
+              .getForkController().pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
+            store.saveAllowTvmFnDsa512(store.getAllowFnDsa512());
+          }
+          store.saveAllowFnDsa512(entry.getValue());
           break;
         }
         case ALLOW_ML_DSA_44: {

@@ -1788,6 +1788,16 @@ public class Wallet {
         .setValue(dbManager.getDynamicPropertiesStore().getAllowTvmResourceOptimization())
         .build());
 
+    builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
+        .setKey("getAllowTvmFnDsa512")
+        .setValue(dbManager.getDynamicPropertiesStore().getAllowTvmFnDsa512())
+        .build());
+
+    builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
+        .setKey("getAllowTvmMlDsa44")
+        .setValue(dbManager.getDynamicPropertiesStore().getAllowTvmMlDsa44())
+        .build());
+
     return builder.build();
   }
 

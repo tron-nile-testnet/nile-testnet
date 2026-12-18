@@ -955,6 +955,24 @@ public class ProposalUtil {
         }
         break;
       }
+      case ALLOW_TVM_FN_DSA_512:
+      case ALLOW_TVM_ML_DSA_44: {
+        if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
+          throw new ContractValidateException("Bad chain parameter id [" + proposalType + "]");
+        }
+        if (value != 0 && value != 1) {
+          throw new ContractValidateException(
+              "This value[" + proposalType + "] is only allowed to be 0 or 1");
+        }
+        long current = proposalType == ProposalType.ALLOW_TVM_FN_DSA_512
+            ? dynamicPropertiesStore.getAllowTvmFnDsa512()
+            : dynamicPropertiesStore.getAllowTvmMlDsa44();
+        if (current == value) {
+          throw new ContractValidateException(
+              "[" + proposalType + "] has been set to " + value + ", no need to propose again");
+        }
+        break;
+      }
       case ALLOW_FN_DSA_512: {
         if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_2_PQ1)) {
           throw new ContractValidateException("Bad chain parameter id [ALLOW_FN_DSA_512]");
@@ -1170,7 +1188,9 @@ public class ProposalUtil {
     ALLOW_TVM_VOTE_POWER_OPTIMIZATION(103), // 0, 1
     ALLOW_TVM_RESOURCE_OPTIMIZATION(104), // 0, 1
     ALLOW_FN_DSA_512(1000), // 0, 1
-    ALLOW_ML_DSA_44(1001); // 0, 1
+    ALLOW_ML_DSA_44(1001), // 0, 1
+    ALLOW_TVM_FN_DSA_512(1004), // 0, 1
+    ALLOW_TVM_ML_DSA_44(1005); // 0, 1
     private long code;
 
     ProposalType(long code) {
