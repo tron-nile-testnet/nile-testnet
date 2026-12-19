@@ -148,8 +148,8 @@ public class VMConfigIsolationTest {
     snapshot.allowTvmSelfdestructRestriction = VMConfig.allowTvmSelfdestructRestriction();
     snapshot.allowTvmOsaka = VMConfig.allowTvmOsaka();
     snapshot.allowHardenResourceCalculation = VMConfig.allowHardenResourceCalculation();
-    snapshot.allowFnDsa512 = VMConfig.allowFnDsa512();
-    snapshot.allowMlDsa44 = VMConfig.allowMlDsa44();
+    snapshot.allowTvmFnDsa512 = VMConfig.allowFnDsa512();
+    snapshot.allowTvmMlDsa44 = VMConfig.allowMlDsa44();
     snapshot.allowStrictEcdsaValidation = VMConfig.allowStrictEcdsaValidation();
     snapshot.allowOptimizeTvmStorageKey = VMConfig.allowOptimizeTvmStorageKey();
     snapshot.allowTvmVotePowerOptimization = VMConfig.allowTvmVotePowerOptimization();
