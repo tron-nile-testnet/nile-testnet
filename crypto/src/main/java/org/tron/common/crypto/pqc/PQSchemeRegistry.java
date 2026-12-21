@@ -197,8 +197,8 @@ public final class PQSchemeRegistry {
    * Returns the number of bytes that one {@code pq_auth_sig} entry (field 6 of
    * {@code BlockHeader}) will add to the block's wire size for the given scheme.
    * Used by {@code generateBlock} to pre-reserve space before the transaction
-   * packing loop, so the produced block never exceeds the receiver-side
-   * {@code maxBlockSize} check in {@code BlockMsgHandler}.
+   * packing loop, so the produced block never exceeds the receiver-side block
+   * size check in {@code BlockMsgHandler}.
    *
    * <p>Wire layout (proto3 length-delimited encoding):
    * <pre>

@@ -2005,6 +2005,47 @@ public class ManagerTest extends BaseMethodTest {
   }
 
   @Test
+  public void generateBlockPacksAgainstProposalLimit() throws Exception {
+    dbManager.stopRePushThread();
+    byte[] witnessKey = ByteArray.fromHexString(privateKey);
+    byte[] witness = ECKey.fromPrivate(witnessKey).getAddress();
+    chainManager.getWitnessScheduleStore().saveActiveWitnesses(new ArrayList<>());
+    chainManager.addWitness(ByteString.copyFrom(witness));
+    long time = 1533529947843L;
+    BlockCapsule parent = new BlockCapsule(blockGenerate.getSignedBlock(
+        ByteString.copyFrom(witness), time, witnessKey));
+    dbManager.pushBlock(parent);
+
+    ECKey ownerKey = new ECKey(Utils.getRandom());
+    byte[] owner = ownerKey.getAddress();
+    chainManager.getAccountStore().put(owner, new AccountCapsule(Protocol.Account.newBuilder()
+        .setAddress(ByteString.copyFrom(owner)).setBalance(1_000_000_000L).build()));
+    TransactionCapsule tx = transfer(owner, witness, 1L, parent, time + 60_000L);
+    tx.sign(ownerKey.getPrivKeyBytes());
+    // Written before pushTransaction: pending transactions run in a session that
+    // generateBlock resets. The header alone leaves no room for the transaction.
+    DynamicPropertiesStore store = chainManager.getDynamicPropertiesStore();
+    store.saveMaxBlockSize(tx.computeTrxSizeForBlockMessage());
+    Assert.assertTrue(dbManager.pushTransaction(tx));
+
+    Param.Miner miner = Param.getInstance().new Miner(witnessKey,
+        ByteString.copyFrom(witness), ByteString.copyFrom(witness));
+    synchronized (dbManager) {
+      BlockCapsule block = dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE);
+      Assert.assertNotNull(block);
+      Assert.assertEquals(0, block.getTransactions().size());
+
+      dbManager.getPendingTransactions().add(tx);
+      store.saveMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
+      block = dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE);
+      Assert.assertNotNull(block);
+      Assert.assertEquals(1, block.getTransactions().size());
+      Assert.assertEquals(tx.getTransactionId(),
+          block.getTransactions().get(0).getTransactionId());
+    }
+  }
+
+  @Test
   public void rePushRejectsRevokedSignatureAfterRepushTimeout() throws Exception {
     assertRePushRejectsRevokedSignature(false);
   }
