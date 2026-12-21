@@ -61,12 +61,19 @@ public class Parameter {
 
   public static final long DEFAULT_BAN_TIME = 60_000;
 
+  // Default frame limit after the handshake; see P2pConfig#maxMessageLength.
   public static final int MAX_MESSAGE_LENGTH = 5 * 1024 * 1024;
 
   // Reject frames declaring 1 KiB or more until the HELLO handshake completes.
   public static final int MAX_PRE_HANDSHAKE_LENGTH = 1024;
 
   public static volatile P2pConfig p2pConfig;
+
+  /** Returns the frame limit after the handshake, or the default before the service starts. */
+  public static int getMaxMessageLength() {
+    P2pConfig config = p2pConfig;
+    return config == null ? MAX_MESSAGE_LENGTH : config.getMaxMessageLength();
+  }
 
   public static volatile List<P2pEventHandler> handlerList = new ArrayList<>();
 

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import lombok.Data;
+import org.tron.p2p.base.Parameter;
 import org.tron.p2p.dns.update.PublishConfig;
 import org.tron.p2p.utils.NetUtil;
 
@@ -32,6 +33,8 @@ public class P2pConfig {
   private boolean discoverEnable = true;
   private boolean disconnectionPolicyEnable = false;
   private boolean nodeDetectEnable = false;
+  // Frame limit after the handshake; the application raises it at runtime for larger blocks.
+  private volatile int maxMessageLength = Parameter.MAX_MESSAGE_LENGTH;
 
   //dns read config
   private List<String> treeUrls = new ArrayList<>();

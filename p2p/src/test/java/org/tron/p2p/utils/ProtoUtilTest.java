@@ -6,7 +6,10 @@ import com.google.protobuf.Parser;
 import com.google.protobuf.UnknownFieldSet;
 import org.junit.Assert;
 import org.junit.Test;
+import org.tron.p2p.P2pConfig;
+import org.tron.p2p.base.Parameter;
 import org.tron.p2p.connection.message.keepalive.PingMessage;
+import org.tron.p2p.exception.P2pException;
 import org.tron.p2p.protos.Connect;
 import org.tron.p2p.protos.Discover;
 
@@ -125,5 +128,25 @@ public class ProtoUtilTest {
 
     Assert.assertTrue(d2.length == 1000);
     Assert.assertTrue(d2[0] == 0);
+  }
+
+  @Test
+  public void uncompressUsesTheConfiguredMessageLimit() throws Exception {
+    Connect.CompressMessage message =
+        ProtoUtil.compressMessage(new byte[Parameter.MAX_MESSAGE_LENGTH]);
+    Assert.assertEquals(Connect.CompressMessage.CompressType.snappy, message.getType());
+    P2pConfig previous = Parameter.p2pConfig;
+    try {
+      Parameter.p2pConfig = new P2pConfig();
+      P2pException e = Assert.assertThrows(P2pException.class,
+          () -> ProtoUtil.uncompressMessage(message));
+      Assert.assertEquals(P2pException.TypeEnum.BIG_MESSAGE, e.getType());
+
+      Parameter.p2pConfig.setMaxMessageLength(Parameter.MAX_MESSAGE_LENGTH + 1);
+      Assert.assertEquals(Parameter.MAX_MESSAGE_LENGTH,
+          ProtoUtil.uncompressMessage(message).length);
+    } finally {
+      Parameter.p2pConfig = previous;
+    }
   }
 }
