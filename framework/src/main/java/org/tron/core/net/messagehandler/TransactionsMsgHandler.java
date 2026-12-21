@@ -35,6 +35,7 @@ import org.tron.core.net.message.adv.TransactionsMessage;
 import org.tron.core.net.peer.Item;
 import org.tron.core.net.peer.PeerConnection;
 import org.tron.core.net.service.adv.AdvService;
+import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.protos.Protocol.Inventory.InventoryType;
 import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.ReasonCode;
@@ -109,10 +110,17 @@ public class TransactionsMsgHandler implements TronMsgHandler {
     int trxHandlePoolQueueSize = 0;
     int dropSmartContractCount = 0;
     int oversizedCount = 0;
+    int forbiddenEcdsaCount = 0;
+    DynamicPropertiesStore properties = chainBaseManager.getDynamicPropertiesStore();
     for (Transaction trx : transactionsMessage.getTransactions().getTransactionsList()) {
       if (isClosed) {
         logger.info("TransactionsMsgHandler is closed during processing, stop submit");
         break;
+      }
+      // Peers can be on either side of the activation block. Drop just this transaction.
+      if (TransactionCapsule.hasForbiddenEcdsaSignature(trx, properties)) {
+        forbiddenEcdsaCount++;
+        continue;
       }
       TransactionCapsule capsule = new TransactionCapsule(trx);
       if (capsule.hasAuths()) {
@@ -145,6 +153,10 @@ public class TransactionsMsgHandler implements TronMsgHandler {
       }
     }
 
+    if (forbiddenEcdsaCount > 0) {
+      Metrics.counterInc(MetricKeys.Counter.TX_REJECT, forbiddenEcdsaCount,
+          MetricLabels.Counter.TX_REJECT_P2P, MetricLabels.Counter.TX_REJECT_ECDSA_DISABLED);
+    }
     if (dropSmartContractCount > 0) {
       logger.warn("Add smart contract failed, drop count: {}, queueSize {}:{}",
           dropSmartContractCount, smartContractQueueSize, trxHandlePoolQueueSize);

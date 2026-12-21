@@ -230,6 +230,31 @@ public class ValidateMultiPQSigTest extends BaseTest {
 
     Assert.assertArrayEquals(DataWord.ONE().getData(),
         runContract(owner.getAddress(), 2, data, ecdsaSigs, schemes, pqSigs, pqPks).getRight());
+
+    VMConfig.Snapshot snapshot = new VMConfig.Snapshot();
+    snapshot.forbidEcdsaSign = true;
+    snapshot.allowFnDsa512 = true;
+    snapshot.allowMlDsa44 = true;
+    snapshot.allowTvmSolidity059 = true;
+    snapshot.allowTvmOsaka = true;
+    VMConfig.setLocalSnapshot(snapshot);
+    try {
+      Assert.assertFalse(runContract(
+          owner.getAddress(), 2, data, ecdsaSigs, schemes, pqSigs, pqPks).getLeft());
+      setupPermission(owner, Collections.emptyList(), Collections.emptyList(), 2,
+          Arrays.asList(falconAddr, dilithiumAddr), Arrays.asList(1, 1));
+      Assert.assertArrayEquals(DataWord.ONE().getData(),
+          runContract(owner.getAddress(), 2, data, Collections.emptyList(), schemes, pqSigs, pqPks)
+              .getRight());
+      for (int address : new int[] {1, 9, 10, 256}) {
+        PrecompiledContract disabled = PrecompiledContracts.getContractForAddress(
+            new DataWord(address));
+        Assert.assertNotNull(disabled);
+        Assert.assertFalse(disabled.execute(new byte[0]).getLeft());
+      }
+    } finally {
+      VMConfig.clearLocalSnapshot();
+    }
   }
 
   // ---------- energy ----------

@@ -101,6 +101,7 @@ import org.tron.core.capsule.BlockBalanceTraceCapsule;
 import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.BlockCapsule.BlockId;
 import org.tron.core.capsule.BytesCapsule;
+import org.tron.core.capsule.ProposalCapsule;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.capsule.TransactionInfoCapsule;
 import org.tron.core.capsule.TransactionRetCapsule;
@@ -1363,7 +1364,10 @@ public class Manager {
           if (!block.generatedByMyself) {
             // Pending changes have been reset; use committed witness permissions for admission.
             // switchFork also verifies admitted fork blocks against their own parent state.
-            if (!block.validateSignature(getDynamicPropertiesStore(), getAccountStore())) {
+            boolean signatureValid = mayPrecedeEcdsaRetirement(block)
+                ? block.validateSignature(getDynamicPropertiesStore(), getAccountStore(), false)
+                : block.validateSignature(getDynamicPropertiesStore(), getAccountStore());
+            if (!signatureValid) {
               throw new ValidateSignatureException(
                   "block " + block.getNum() + " signature invalid");
             }
@@ -1477,6 +1481,30 @@ public class Manager {
       }
     } finally {
       setBlockWaitLock(false);
+    }
+  }
+
+  public boolean mayPrecedeEcdsaRetirement(BlockCapsule block) {
+    if (block.getInstance().getBlockHeader().getWitnessSignature().isEmpty()
+        || !getDynamicPropertiesStore().forbidEcdsaSign()) {
+      return false;
+    }
+    synchronized (this) {
+      DynamicPropertiesStore properties = getDynamicPropertiesStore();
+      long retirementBlock = properties.getEcdsaRetirementBlock();
+      if (retirementBlock <= properties.getLatestSolidifiedBlockNum()
+          || block.getParentHash().equals(properties.getLatestBlockHeaderHash())) {
+        return false;
+      }
+      try {
+        LinkedList<KhaosBlock> mainBranch = khaosDb.getBranch(
+            block.getParentHash(), properties.getLatestBlockHeaderHash()).getValue();
+        // Admission can check a legacy signature if this fork diverges before retirement.
+        // switchFork always checks each candidate again with its actual parent state.
+        return !mainBranch.isEmpty() && mainBranch.getLast().getNum() <= retirementBlock;
+      } catch (NonCommonBlockException e) {
+        return false;
+      }
     }
   }
 
@@ -1706,7 +1734,12 @@ public class Manager {
    */
   public BlockCapsule generateBlock(Miner miner, long blockTime, long timeout) {
     ByteString witnessAddress = miner.getEffectiveWitnessAddress();
-    String address =  StringUtil.encode58Check(witnessAddress.toByteArray());
+    String address = StringUtil.encode58Check(witnessAddress.toByteArray());
+    if (!miner.isPq() && getDynamicPropertiesStore().forbidEcdsaSign()) {
+      logger.warn("Skipping block generation for witness {} because ECDSA signatures are disabled",
+          address);
+      return null;
+    }
     final Histogram.Timer timer = Metrics.histogramStartTimer(
         MetricKeys.Histogram.BLOCK_GENERATE_LATENCY, address);
     Metrics.histogramObserve(MetricKeys.Histogram.MINER_DELAY,
@@ -2051,10 +2084,11 @@ public class Manager {
 
     boolean flag = chainBaseManager.getDynamicPropertiesStore().getNextMaintenanceTime()
         <= block.getTimeStamp();
+    List<ProposalCapsule> deferredProposals = Collections.emptyList();
     if (flag) {
       boolean strictEcdsaValidation = getDynamicPropertiesStore()
           .allowStrictEcdsaValidation();
-      proposalController.processProposals();
+      deferredProposals = proposalController.processProposals();
       if (!strictEcdsaValidation && getDynamicPropertiesStore()
           .allowStrictEcdsaValidation()) {
         // Legacy verification results must not survive the consensus-rule activation boundary.
@@ -2067,6 +2101,13 @@ public class Manager {
     }
 
     if (flag) {
+      if (!deferredProposals.isEmpty()) {
+        boolean forbidEcdsaSign = getDynamicPropertiesStore().forbidEcdsaSign();
+        proposalController.processDeferredProposals(deferredProposals);
+        if (forbidEcdsaSign != getDynamicPropertiesStore().forbidEcdsaSign()) {
+          invalidateTransactionVerificationCache();
+        }
+      }
       chainBaseManager.getForkController().reset();
     }
 

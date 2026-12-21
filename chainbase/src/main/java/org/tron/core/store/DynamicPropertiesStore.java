@@ -268,6 +268,7 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
   private static final byte[] ALLOW_FN_DSA_512 = "ALLOW_FN_DSA_512".getBytes();
 
   private static final byte[] ALLOW_ML_DSA_44 = "ALLOW_ML_DSA_44".getBytes();
+  private static final byte[] ECDSA_RETIREMENT_BLOCK = "ECDSA_RETIREMENT_BLOCK".getBytes();
 
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
@@ -3159,6 +3160,25 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   public boolean allowMlDsa44() {
     return getAllowMlDsa44() == 1L;
+  }
+
+  public long getForbidEcdsaSign() {
+    return forbidEcdsaSign() ? 1L : 0L;
+  }
+
+  public long getEcdsaRetirementBlock() {
+    return Optional.ofNullable(getUnchecked(ECDSA_RETIREMENT_BLOCK))
+        .map(BytesCapsule::getData)
+        .map(ByteArray::toLong)
+        .orElse(0L);
+  }
+
+  public void saveEcdsaRetirementBlock(long blockNumber) {
+    put(ECDSA_RETIREMENT_BLOCK, new BytesCapsule(ByteArray.fromLong(blockNumber)));
+  }
+
+  public boolean forbidEcdsaSign() {
+    return getEcdsaRetirementBlock() > 0;
   }
 
   /**

@@ -620,6 +620,40 @@ public class TransactionsMsgHandlerTest extends BaseTest {
   }
 
   @Test
+  public void testDropsDisabledEcdsaSignaturesBeforeQueueing() throws Exception {
+    ChainBaseManager admission = Mockito.mock(ChainBaseManager.class);
+    DynamicPropertiesStore properties = Mockito.mock(DynamicPropertiesStore.class);
+    Mockito.when(admission.getDynamicPropertiesStore()).thenReturn(properties);
+    Mockito.when(properties.getTotalSignNum()).thenReturn(5);
+    Mockito.when(properties.forbidEcdsaSign()).thenReturn(true);
+    Mockito.when(properties.isAnyPqSchemeAllowed()).thenReturn(true);
+
+    List<Protocol.Transaction> transfers =
+        buildTransferMessage(3).getTransactions().getTransactionsList();
+    Protocol.PQScheme scheme = Protocol.PQScheme.ML_DSA_44;
+    Protocol.PQAuthSig pq = Protocol.PQAuthSig.newBuilder().setScheme(scheme)
+        .setPublicKey(ByteString.copyFrom(new byte[PQSchemeRegistry.getPublicKeyLength(scheme)]))
+        .setSignature(ByteString.copyFrom(new byte[PQSchemeRegistry.getSignatureLength(scheme)]))
+        .build();
+    Protocol.Transaction legacy = withSignatures(transfers.get(0), 65);
+    Protocol.Transaction mixed = withSignatures(transfers.get(1), 65)
+        .toBuilder().addPqAuthSig(pq).build();
+    Protocol.Transaction pqOnly = transfers.get(2).toBuilder().addPqAuthSig(pq).build();
+
+    boolean metricsEnabled = Args.getInstance().isMetricsPrometheusEnable();
+    Args.getInstance().setMetricsPrometheusEnable(true);
+    try {
+      String reason = MetricLabels.Counter.TX_REJECT_ECDSA_DISABLED;
+      double before = droppedTransactions(reason);
+      assertSignatureBatch(Arrays.asList(legacy, mixed, pqOnly), Collections.singletonList(pqOnly),
+          Collections.emptyList(), false, admission);
+      Assert.assertEquals(before + 2, droppedTransactions(reason), 0);
+    } finally {
+      Args.getInstance().setMetricsPrometheusEnable(metricsEnabled);
+    }
+  }
+
+  @Test
   public void testMixedSignatureLengths() throws Exception {
     List<Protocol.Transaction> base = buildTransferMessage(3).getTransactions()
         .getTransactionsList();
@@ -850,10 +884,13 @@ public class TransactionsMsgHandlerTest extends BaseTest {
   }
 
   private double droppedTransactions() {
+    return droppedTransactions(MetricLabels.Counter.TX_REJECT_INVALID_SIGNATURE_LENGTH);
+  }
+
+  private double droppedTransactions(String reason) {
     Double value = CollectorRegistry.defaultRegistry.getSampleValue(
         MetricKeys.Counter.TX_REJECT + "_total", new String[]{"source", "reason"},
-        new String[]{MetricLabels.Counter.TX_REJECT_P2P,
-            MetricLabels.Counter.TX_REJECT_INVALID_SIGNATURE_LENGTH});
+        new String[]{MetricLabels.Counter.TX_REJECT_P2P, reason});
     return value == null ? 0 : value;
   }
 
@@ -917,16 +954,22 @@ public class TransactionsMsgHandlerTest extends BaseTest {
   private void assertSignatureBatch(List<Protocol.Transaction> transactions,
       List<Protocol.Transaction> expectedTransfers, List<Protocol.Transaction> expectedContracts,
       boolean rejected) throws Exception {
+    assertSignatureBatch(transactions, expectedTransfers, expectedContracts, rejected,
+        mockChainBaseManager());
+  }
+
+  private void assertSignatureBatch(List<Protocol.Transaction> transactions,
+      List<Protocol.Transaction> expectedTransfers, List<Protocol.Transaction> expectedContracts,
+      boolean rejected, ChainBaseManager admission) throws Exception {
     TransactionsMsgHandler handler = newHandler();
     ExecutorService originalPool = null;
     try {
       TronNetDelegate delegate = Mockito.mock(TronNetDelegate.class);
       Mockito.when(delegate.pushTransaction(Mockito.any())).thenReturn(true);
       AdvService advService = Mockito.mock(AdvService.class);
-      ChainBaseManager chainBaseManager = mockChainBaseManager();
       setField(handler, "tronNetDelegate", delegate);
       setField(handler, "advService", advService);
-      setField(handler, "chainBaseManager", chainBaseManager);
+      setField(handler, "chainBaseManager", admission);
 
       ExecutorService pool = Mockito.mock(ExecutorService.class);
       Future<?> submittedTask = Mockito.mock(Future.class);

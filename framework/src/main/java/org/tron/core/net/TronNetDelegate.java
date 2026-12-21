@@ -61,6 +61,7 @@ import org.tron.core.net.message.MessageTypes;
 import org.tron.core.net.message.adv.BlockMessage;
 import org.tron.core.net.message.adv.TransactionMessage;
 import org.tron.core.net.peer.PeerConnection;
+import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.core.store.WitnessScheduleStore;
 import org.tron.protos.Protocol.Inventory.InventoryType;
 import org.tron.protos.Protocol.Transaction;
@@ -341,8 +342,13 @@ public class TronNetDelegate {
   public void validSignature(BlockCapsule block) throws P2pException {
     boolean flag;
     try {
-      flag = block.validateSignature(dbManager.getDynamicPropertiesStore(),
-              dbManager.getAccountStore());
+      if (dbManager.mayPrecedeEcdsaRetirement(block)) {
+        flag = block.validateSignature(dbManager.getDynamicPropertiesStore(),
+            dbManager.getAccountStore(), false);
+      } else {
+        flag = block.validateSignature(dbManager.getDynamicPropertiesStore(),
+            dbManager.getAccountStore());
+      }
     } catch (Exception e) {
       throw new P2pException(TypeEnum.BLOCK_SIGN_INVALID, e);
     }
@@ -393,6 +399,18 @@ public class TronNetDelegate {
     }
     validBlock(block);
     validSignature(block);
+    if (activeWitness && !block.getInstance().getTransactionsList().isEmpty()) {
+      DynamicPropertiesStore properties = dbManager.getDynamicPropertiesStore();
+      long retirementBlock = properties.getEcdsaRetirementBlock();
+      // Candidate forks are checked against their own parent state during replay.
+      if (retirementBlock > 0 && block.getNum() > retirementBlock
+          && block.getParentHash().equals(properties.getLatestBlockHeaderHash())
+          && block.getInstance().getTransactionsList().stream()
+              .anyMatch(tx -> tx.getSignatureCount() > 0)) {
+        throw new P2pException(TypeEnum.BAD_BLOCK,
+            "Block contains disabled ECDSA transaction signatures");
+      }
+    }
     return activeWitness;
   }
 

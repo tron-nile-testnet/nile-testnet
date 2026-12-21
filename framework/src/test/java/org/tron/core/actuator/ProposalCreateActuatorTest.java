@@ -468,6 +468,29 @@ public class ProposalCreateActuatorTest extends BaseTest {
 
   }
 
+  @Test
+  public void rejectsForbidEcdsaSignCombinedWithAnotherParameter() {
+    HashMap<Long, Long> parameters = new HashMap<>();
+    parameters.put(ProposalType.FORBID_ECDSA_SIGN.getCode(), 1L);
+    parameters.put(ProposalType.CREATE_ACCOUNT_FEE.getCode(), 1_000L);
+
+    ContractValidateException error = assertThrows(ContractValidateException.class,
+        () -> buildCreateActuator(parameters).validate());
+    Assert.assertEquals("FORBID_ECDSA_SIGN must be proposed on its own", error.getMessage());
+  }
+
+  @Test
+  public void acceptsStandaloneForbidEcdsaSignAfterFork() throws ContractValidateException {
+    HashMap<Long, Long> parameters = new HashMap<>();
+    parameters.put(ProposalType.FORBID_ECDSA_SIGN.getCode(), 1L);
+    ProposalCreateActuator actuator = buildCreateActuator(parameters);
+    ForkController fork = Mockito.mock(ForkController.class);
+    Mockito.when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)).thenReturn(true);
+    actuator.setForkUtils(fork);
+
+    Assert.assertTrue(actuator.validate());
+  }
+
   // -------------------------------------------------------------------------------------------
   // CLOSE_EXCHANGE combination regression tests
   // -------------------------------------------------------------------------------------------

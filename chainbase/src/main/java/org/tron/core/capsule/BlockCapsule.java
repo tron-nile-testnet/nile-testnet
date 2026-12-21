@@ -199,6 +199,12 @@ public class BlockCapsule implements ProtoCapsule<Block> {
 
   public boolean validateSignature(DynamicPropertiesStore dynamicPropertiesStore,
       AccountStore accountStore) throws ValidateSignatureException {
+    return validateSignature(dynamicPropertiesStore, accountStore,
+        dynamicPropertiesStore.forbidEcdsaSign());
+  }
+
+  public boolean validateSignature(DynamicPropertiesStore dynamicPropertiesStore,
+      AccountStore accountStore, boolean forbidEcdsaSign) throws ValidateSignatureException {
     BlockHeader header = block.getBlockHeader();
     byte[] witnessAccountAddress = header.getRawData().getWitnessAddress().toByteArray();
 
@@ -228,6 +234,9 @@ public class BlockCapsule implements ProtoCapsule<Block> {
     if (hasPq) {
       return validatePQSignature(dynamicPropertiesStore, witnessPermissionAddress,
           header.getPqAuthSig());
+    }
+    if (forbidEcdsaSign) {
+      throw new ValidateSignatureException("ECDSA block signatures are disabled");
     }
     return validateLegacySignature(header, witnessPermissionAddress,
         dynamicPropertiesStore.allowStrictEcdsaValidation());

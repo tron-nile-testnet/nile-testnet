@@ -3,6 +3,7 @@ package org.tron.core.actuator;
 import static org.tron.core.actuator.ActuatorConstant.ACCOUNT_EXCEPTION_STR;
 import static org.tron.core.actuator.ActuatorConstant.NOT_EXIST_STR;
 import static org.tron.core.actuator.ActuatorConstant.WITNESS_EXCEPTION_STR;
+import static org.tron.core.utils.ProposalUtil.ProposalType.FORBID_ECDSA_SIGN;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
@@ -109,6 +110,10 @@ public class ProposalCreateActuator extends AbstractActuator {
 
     if (contract.getParametersMap().size() == 0) {
       throw new ContractValidateException("This proposal has no parameter.");
+    }
+    if (contract.getParametersCount() > 1
+        && contract.containsParameters(FORBID_ECDSA_SIGN.getCode())) {
+      throw new ContractValidateException("FORBID_ECDSA_SIGN must be proposed on its own");
     }
 
     for (Map.Entry<Long, Long> entry : contract.getParametersMap().entrySet()) {

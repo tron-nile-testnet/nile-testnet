@@ -523,9 +523,16 @@ public class Wallet {
     trx.setTime(System.currentTimeMillis());
     Sha256Hash txID = trx.getTransactionId();
     try {
+      DynamicPropertiesStore properties = chainBaseManager.getDynamicPropertiesStore();
+      if (TransactionCapsule.hasForbiddenEcdsaSignature(signedTransaction, properties)) {
+        Metrics.counterInc(MetricKeys.Counter.TX_REJECT, 1, MetricLabels.Counter.TX_REJECT_API,
+            MetricLabels.Counter.TX_REJECT_ECDSA_DISABLED);
+        throw new ValidateSignatureException("ECDSA transaction signatures are disabled");
+      }
+
       // Bound signature entry count before per-entry validation.
       int totalSignCount = trx.getTotalSignatureCount();
-      int totalSignNum = chainBaseManager.getDynamicPropertiesStore().getTotalSignNum();
+      int totalSignNum = properties.getTotalSignNum();
       if (totalSignCount > totalSignNum) {
         String info = "total signature count " + totalSignCount + " exceeds " + totalSignNum;
         logger.warn(BROADCAST_TRANS_FAILED, txID, info);
@@ -548,7 +555,7 @@ public class Wallet {
       }
 
       if (signedTransaction.getPqAuthSigCount() > 0
-          && !chainBaseManager.getDynamicPropertiesStore().isAnyPqSchemeAllowed()) {
+          && !properties.isAnyPqSchemeAllowed()) {
         String info = "pq_auth_sig not allowed: no post-quantum scheme is activated";
         logger.warn(BROADCAST_TRANS_FAILED, txID, info);
         return builder.setResult(false).setCode(response_code.SIGERROR)
@@ -772,6 +779,10 @@ public class Wallet {
         tswBuilder.setPermission(permission);
         List<ByteString> approveList = new ArrayList<>();
         long currentWeight = 0L;
+        if (TransactionCapsule.hasForbiddenEcdsaSignature(
+            trx, chainBaseManager.getDynamicPropertiesStore())) {
+          throw new SignatureFormatException("ECDSA transaction signatures are disabled");
+        }
         if (trx.getSignatureCount() > 0) {
           currentWeight = TransactionCapsule.checkWeight(permission, trx.getSignatureList(),
               Sha256Hash.hash(trx.getRawData().toByteArray()), approveList, true);
@@ -874,6 +885,10 @@ public class Wallet {
         }
 
         List<ByteString> approveList = new ArrayList<>();
+        if (TransactionCapsule.hasForbiddenEcdsaSignature(
+            trx, chainBaseManager.getDynamicPropertiesStore())) {
+          throw new SignatureFormatException("ECDSA transaction signatures are disabled");
+        }
         if (trx.getSignatureCount() > 0) {
           byte[] hash = Sha256Hash.hash(trx.getRawData().toByteArray());
           TransactionCapsule.checkWeight(permission, trx.getSignatureList(), hash,
@@ -1756,6 +1771,11 @@ public class Wallet {
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
         .setKey("getAllowMlDsa44")
         .setValue(dbManager.getDynamicPropertiesStore().getAllowMlDsa44())
+        .build());
+
+    builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
+        .setKey("getForbidEcdsaSign")
+        .setValue(dbManager.getDynamicPropertiesStore().getForbidEcdsaSign())
         .build());
 
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()

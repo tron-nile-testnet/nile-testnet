@@ -67,45 +67,43 @@ public class ProposalControllerTest extends BaseTest {
   }
 
   @Test
-  public void testProcessProposal() throws ItemNotFoundException {
-    ProposalCapsule proposalCapsule = new ProposalCapsule(
-        Proposal.newBuilder().build());
-    proposalCapsule.setState(State.PENDING);
-    proposalCapsule.setID(1);
-
-    byte[] key = proposalCapsule.createDbKey();
-    dbManager.getProposalStore().put(key, proposalCapsule);
-
-    proposalController.processProposal(proposalCapsule);
-
-    proposalCapsule = dbManager.getProposalStore().get(key);
-    Assert.assertEquals(State.DISAPPROVED, proposalCapsule.getState());
-
-    proposalCapsule.setState(State.PENDING);
-    dbManager.getProposalStore().put(key, proposalCapsule);
-    for (int i = 0; i < 17; i++) {
-      proposalCapsule.addApproval(ByteString.copyFrom(new byte[i]));
-    }
-
-    proposalController.processProposal(proposalCapsule);
-
-    proposalCapsule = dbManager.getProposalStore().get(key);
-    Assert.assertEquals(State.DISAPPROVED, proposalCapsule.getState());
-
+  public void testProcessExpiredProposalApprovalThreshold() throws ItemNotFoundException {
     List<ByteString> activeWitnesses = Lists.newArrayList();
     String prefix = Wallet.getAddressPreFixString() + "548794500882809695a8a687866e76d4271a1a";
     for (int i = 0; i < 27; i++) {
       activeWitnesses
           .add(ByteString.copyFrom(ByteArray.fromHexString(prefix + (i >= 10 ? i : "0" + i))));
     }
-    for (int i = 0; i < 18; i++) {
-      proposalCapsule.addApproval(
-          ByteString.copyFrom(ByteArray.fromHexString(prefix + (i >= 10 ? i : "0" + i))));
-    }
     dbManager.getWitnessScheduleStore().saveActiveWitnesses(activeWitnesses);
+
+    ProposalCapsule proposalCapsule = new ProposalCapsule(
+        Proposal.newBuilder().build());
     proposalCapsule.setState(State.PENDING);
+    proposalCapsule.setID(1);
+    DynamicPropertiesStore properties = dbManager.getDynamicPropertiesStore();
+    proposalCapsule.setExpirationTime(properties.getNextMaintenanceTime());
+    properties.saveLatestProposalNum(proposalCapsule.getID());
+
+    byte[] key = proposalCapsule.createDbKey();
     dbManager.getProposalStore().put(key, proposalCapsule);
-    proposalController.processProposal(proposalCapsule);
+
+    proposalController.processProposals();
+
+    proposalCapsule = dbManager.getProposalStore().get(key);
+    Assert.assertEquals(State.DISAPPROVED, proposalCapsule.getState());
+
+    proposalCapsule.setState(State.PENDING);
+    activeWitnesses.subList(0, 17).forEach(proposalCapsule::addApproval);
+    dbManager.getProposalStore().put(key, proposalCapsule);
+    proposalController.processProposals();
+
+    proposalCapsule = dbManager.getProposalStore().get(key);
+    Assert.assertEquals(State.DISAPPROVED, proposalCapsule.getState());
+
+    proposalCapsule.setState(State.PENDING);
+    proposalCapsule.addApproval(activeWitnesses.get(17));
+    dbManager.getProposalStore().put(key, proposalCapsule);
+    proposalController.processProposals();
 
     proposalCapsule = dbManager.getProposalStore().get(key);
     Assert.assertEquals(State.APPROVED, proposalCapsule.getState());

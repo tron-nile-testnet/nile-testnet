@@ -1,8 +1,10 @@
 package org.tron.consensus.dpos;
 
+import com.google.protobuf.ByteString;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.prometheus.MetricKeys;
 import org.tron.common.prometheus.MetricLabels;
 import org.tron.common.prometheus.Metrics;
@@ -10,6 +12,10 @@ import org.tron.common.utils.StringUtil;
 import org.tron.consensus.ConsensusDelegate;
 import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.WitnessCapsule;
+import org.tron.core.config.Parameter.ForkBlockVersionEnum;
+import org.tron.protos.Protocol.BlockHeader;
+import org.tron.protos.Protocol.PQAuthSig;
+import org.tron.protos.Protocol.PQScheme;
 
 @Slf4j(topic = "consensus")
 @Component
@@ -32,6 +38,17 @@ public class StatisticManager {
         MetricLabels.Counter.MINE_SUCCESS);
     wc.setLatestBlockNum(blockNum);
     wc.setLatestSlotNum(dposSlot.getAbSlot(blockTime));
+    BlockHeader header = blockCapsule.getInstance().getBlockHeader();
+    if (header.hasPqAuthSig()
+        && (header.getRawData().getVersion() >= ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue()
+            || consensusDelegate.getDynamicPropertiesStore().forbidEcdsaSign())) {
+      PQAuthSig auth = header.getPqAuthSig();
+      wc.setLatestPqSigner(ByteString.copyFrom(
+          PQSchemeRegistry.computeAddress(auth.getScheme(), auth.getPublicKey().toByteArray())),
+          auth.getScheme());
+    } else if (!wc.getLatestPqSignerAddress().isEmpty()) {
+      wc.setLatestPqSigner(ByteString.EMPTY, PQScheme.UNKNOWN_PQ_SCHEME);
+    }
     consensusDelegate.saveWitness(wc);
 
     long slot = 1;

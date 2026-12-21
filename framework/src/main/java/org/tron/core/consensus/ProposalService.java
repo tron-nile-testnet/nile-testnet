@@ -7,6 +7,7 @@ import org.tron.core.config.Parameter.ForkBlockVersionEnum;
 import org.tron.core.db.HistoryBlockHashUtil;
 import org.tron.core.db.Manager;
 import org.tron.core.store.DynamicPropertiesStore;
+import org.tron.core.utils.PqWitnessReadiness;
 import org.tron.core.utils.ProposalUtil;
 import org.tron.protos.Protocol.Transaction.Contract.ContractType;
 
@@ -21,6 +22,24 @@ public class ProposalService extends ProposalUtil {
 
   public static boolean process(Manager manager, ProposalCapsule proposalCapsule) {
     Map<Long, Long> map = proposalCapsule.getInstance().getParametersMap();
+    DynamicPropertiesStore properties = manager.getDynamicPropertiesStore();
+    if (map.containsKey(ProposalType.FORBID_ECDSA_SIGN.getCode())) {
+      long value = map.get(ProposalType.FORBID_ECDSA_SIGN.getCode());
+      if (map.size() != 1 || (value != 0 && value != 1)
+          || value == properties.getForbidEcdsaSign()) {
+        return false;
+      }
+      // With 27 scheduled SRs, DPoS solidification needs 19 producers. A witness permission
+      // address does not identify its signature scheme, so the check uses the SR's latest
+      // accepted block as evidence of PQ signing with its current witness key. Newly elected
+      // SRs without matching block history are excluded even if they have configured PQ keys.
+      if (value == 1 && !hasEnoughPqWitnesses(manager)) {
+        return false;
+      }
+      properties.saveEcdsaRetirementBlock(value == 1
+          ? properties.getLatestBlockHeaderNumber() + 1 : 0L);
+      return true;
+    }
     boolean find = true;
     for (Map.Entry<Long, Long> entry : map.entrySet()) {
       ProposalType proposalType = ProposalType.getEnumOrNull(entry.getKey());
@@ -452,6 +471,12 @@ public class ProposalService extends ProposalUtil {
       }
     }
     return find;
+  }
+
+  private static boolean hasEnoughPqWitnesses(Manager manager) {
+    return PqWitnessReadiness.count(manager.getWitnessScheduleStore().getActiveWitnesses(),
+        manager.getWitnessStore(), manager.getAccountStore(), manager.getDynamicPropertiesStore())
+        >= PqWitnessReadiness.MIN_PQ_WITNESSES;
   }
 
 }

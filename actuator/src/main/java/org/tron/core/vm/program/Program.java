@@ -1772,8 +1772,14 @@ public class Program {
       refundEnergy(msg.getEnergy().longValue(), REFUND_ENERGY_FROM_MESSAGE_CALL);
       return;
     }
-    byte[] data = this.memoryChunk(msg.getInDataOffs().intValue(),
-        msg.getInDataSize().intValue());
+    byte[] data;
+    if (contract instanceof PrecompiledContracts.DisabledSignatureVerification) {
+      // Preserve the memory expansion charged by CALL without copying unused input.
+      memoryExpand(msg.getInDataOffs(), msg.getInDataSize());
+      data = EMPTY_BYTE_ARRAY;
+    } else {
+      data = memoryChunk(msg.getInDataOffs().intValue(), msg.getInDataSize().intValue());
+    }
 
     // Charge for endowment - is not reversible by rollback
     if (!ArrayUtils.isEmpty(senderAddress) && !ArrayUtils.isEmpty(contextAddress)

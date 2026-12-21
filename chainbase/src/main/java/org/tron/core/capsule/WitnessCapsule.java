@@ -6,6 +6,7 @@ import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import lombok.extern.slf4j.Slf4j;
 import org.tron.common.utils.ByteArray;
+import org.tron.protos.Protocol.PQScheme;
 import org.tron.protos.Protocol.Witness;
 
 @Slf4j(topic = "capsule")
@@ -115,6 +116,19 @@ public class WitnessCapsule implements ProtoCapsule<Witness>, Comparable<Witness
 
   public void setLatestBlockNum(final long latestBlockNum) {
     this.witness = this.witness.toBuilder().setLatestBlockNum(latestBlockNum).build();
+  }
+
+  public ByteString getLatestPqSignerAddress() {
+    return witness.getLatestPqSignerAddress();
+  }
+
+  public PQScheme getLatestPqScheme() {
+    return witness.getLatestPqScheme();
+  }
+
+  public void setLatestPqSigner(ByteString address, PQScheme scheme) {
+    witness = witness.toBuilder().setLatestPqSignerAddress(address).setLatestPqScheme(scheme)
+        .build();
   }
 
   public long getLatestSlotNum() {

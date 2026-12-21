@@ -29,6 +29,7 @@ import org.tron.core.net.peer.PeerConnection;
 import org.tron.core.store.AccountStore;
 import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.core.store.WitnessScheduleStore;
+import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.Transaction;
 import org.tron.protos.Protocol.Transaction.Contract.ContractType;
 import org.tron.protos.contract.BalanceContract.TransferContract;
@@ -286,6 +287,40 @@ public class TronNetDelegateTest {
 
     Mockito.verify(delegate).validSignature(block);
     Assert.assertEquals(86_400_000L, peer.getLastInactiveWitnessBlockTime());
+  }
+
+  @Test
+  public void testAdvertisedHeadChildRejectsDisabledEcdsaTransactions() throws Exception {
+    Sha256Hash parent = new BlockCapsule.BlockId(Sha256Hash.ZERO_HASH, 1);
+    ByteString witness = ByteString.copyFromUtf8("witness");
+    Transaction transaction = sizedTransaction(80).toBuilder()
+        .addSignature(ByteString.copyFrom(new byte[65])).build();
+    BlockCapsule block = Mockito.spy(new BlockCapsule(2, parent, 0, witness));
+    block.addTransaction(new TransactionCapsule(transaction));
+    block.setMerkleRoot();
+    block.setPqAuthSig(PQAuthSig.getDefaultInstance());
+    Mockito.doReturn(true).when(block).validateSignature(Mockito.any(), Mockito.any());
+
+    TronNetDelegate delegate = new TronNetDelegate();
+    DynamicPropertiesStore properties = mock(DynamicPropertiesStore.class);
+    Mockito.when(properties.getEcdsaRetirementBlock()).thenReturn(1L);
+    Mockito.when(properties.getLatestBlockHeaderHash()).thenReturn(parent);
+    Manager manager = mock(Manager.class);
+    Mockito.when(manager.getDynamicPropertiesStore()).thenReturn(properties);
+    setField(delegate, "dbManager", manager);
+    WitnessScheduleStore schedule = mock(WitnessScheduleStore.class);
+    Mockito.when(schedule.getActiveWitnesses()).thenReturn(Collections.singletonList(witness));
+    setField(delegate, "witnessScheduleStore", schedule);
+    PeerConnection peer = new PeerConnection();
+
+    delegate.validBlock(block);
+    P2pException rejected = Assert.assertThrows(P2pException.class,
+        () -> delegate.validAdvBlock(peer, block));
+    Assert.assertEquals(TypeEnum.BAD_BLOCK, rejected.getType());
+    Assert.assertTrue(rejected.getMessage().contains("disabled ECDSA transaction signatures"));
+
+    Mockito.when(properties.getLatestBlockHeaderHash()).thenReturn(Sha256Hash.ZERO_HASH);
+    Assert.assertTrue(delegate.validAdvBlock(peer, block));
   }
 
   @Test

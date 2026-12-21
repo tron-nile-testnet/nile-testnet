@@ -64,6 +64,10 @@ public class ProposalServiceTest extends BaseTest {
     Assert.assertFalse(result);
     //
     for (ProposalType proposalType : ProposalType.values()) {
+      if (proposalType == ProposalType.FORBID_ECDSA_SIGN) {
+        // Covered with real schedules in ManagerForbidEcdsaSignTest.
+        continue;
+      }
       if (proposalType == WITNESS_127_PAY_PER_BLOCK) {
         proposal = Proposal.newBuilder().putParameters(proposalType.getCode(), 16160).build();
       } else {
