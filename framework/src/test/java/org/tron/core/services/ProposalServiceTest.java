@@ -1,10 +1,12 @@
 package org.tron.core.services;
 
 import static org.tron.core.Constant.MAX_PROPOSAL_EXPIRE_TIME;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.core.utils.ProposalUtil.ProposalType.ALLOW_FN_DSA_512;
 import static org.tron.core.utils.ProposalUtil.ProposalType.ALLOW_ML_DSA_44;
 import static org.tron.core.utils.ProposalUtil.ProposalType.CONSENSUS_LOGIC_OPTIMIZATION;
 import static org.tron.core.utils.ProposalUtil.ProposalType.ENERGY_FEE;
+import static org.tron.core.utils.ProposalUtil.ProposalType.MAX_BLOCK_SIZE;
 import static org.tron.core.utils.ProposalUtil.ProposalType.PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.utils.ProposalUtil.ProposalType.TRANSACTION_FEE;
 import static org.tron.core.utils.ProposalUtil.ProposalType.WITNESS_127_PAY_PER_BLOCK;
@@ -66,6 +68,8 @@ public class ProposalServiceTest extends BaseTest {
     for (ProposalType proposalType : ProposalType.values()) {
       if (proposalType == WITNESS_127_PAY_PER_BLOCK) {
         proposal = Proposal.newBuilder().putParameters(proposalType.getCode(), 16160).build();
+      } else if (proposalType == MAX_BLOCK_SIZE) {
+        proposal = Proposal.newBuilder().putParameters(proposalType.getCode(), BLOCK_SIZE).build();
       } else {
         proposal = Proposal.newBuilder().putParameters(proposalType.getCode(), 1).build();
       }
@@ -208,6 +212,18 @@ public class ProposalServiceTest extends BaseTest {
     Assert.assertTrue(dbManager.getDynamicPropertiesStore().allowFnDsa512());
 
     dbManager.getDynamicPropertiesStore().saveAllowFnDsa512(0L);
+  }
+
+  @Test
+  public void testProcessMaxBlockSize() {
+    Assert.assertEquals(BLOCK_SIZE, dbManager.getDynamicPropertiesStore().getMaxBlockSize());
+
+    Proposal proposal = Proposal.newBuilder()
+        .putParameters(MAX_BLOCK_SIZE.getCode(), 5_000_000L).build();
+    Assert.assertTrue(ProposalService.process(dbManager, new ProposalCapsule(proposal)));
+    Assert.assertEquals(5_000_000L, dbManager.getDynamicPropertiesStore().getMaxBlockSize());
+
+    dbManager.getDynamicPropertiesStore().saveMaxBlockSize(BLOCK_SIZE);
   }
 
   @Test

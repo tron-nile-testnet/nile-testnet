@@ -4,6 +4,7 @@ import static org.tron.common.math.Maths.max;
 import static org.tron.core.Constant.MAX_PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.Constant.MIN_PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.config.Parameter.ChainConstant.BLOCK_PRODUCED_INTERVAL;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.core.config.Parameter.ChainConstant.DELEGATE_PERIOD;
 
 import com.google.protobuf.ByteString;
@@ -268,6 +269,8 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
   private static final byte[] ALLOW_FN_DSA_512 = "ALLOW_FN_DSA_512".getBytes();
 
   private static final byte[] ALLOW_ML_DSA_44 = "ALLOW_ML_DSA_44".getBytes();
+
+  private static final byte[] MAX_BLOCK_SIZE = "MAX_BLOCK_SIZE".getBytes();
 
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
@@ -3159,6 +3162,18 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   public boolean allowMlDsa44() {
     return getAllowMlDsa44() == 1L;
+  }
+
+  /** Returns the block size limit in bytes; BLOCK_SIZE until a proposal changes it. */
+  public long getMaxBlockSize() {
+    return Optional.ofNullable(getUnchecked(MAX_BLOCK_SIZE))
+        .map(BytesCapsule::getData)
+        .map(ByteArray::toLong)
+        .orElse((long) BLOCK_SIZE);
+  }
+
+  public void saveMaxBlockSize(long value) {
+    this.put(MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(value)));
   }
 
   /**

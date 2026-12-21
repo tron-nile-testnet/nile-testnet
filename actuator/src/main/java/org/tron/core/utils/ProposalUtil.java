@@ -6,6 +6,8 @@ import static org.tron.core.Constant.DYNAMIC_ENERGY_INCREASE_FACTOR_RANGE;
 import static org.tron.core.Constant.DYNAMIC_ENERGY_MAX_FACTOR_RANGE;
 import static org.tron.core.Constant.MAX_PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.Constant.MIN_PROPOSAL_EXPIRE_TIME;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
+import static org.tron.core.config.Parameter.ChainConstant.MAX_BLOCK_SIZE_LIMIT;
 import static org.tron.core.config.Parameter.ChainConstant.ONE_YEAR_BLOCK_NUMBERS;
 
 import org.tron.common.utils.ForkController;
@@ -983,6 +985,17 @@ public class ProposalUtil {
         }
         break;
       }
+      case MAX_BLOCK_SIZE: {
+        if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
+          throw new ContractValidateException("Bad chain parameter id [MAX_BLOCK_SIZE]");
+        }
+        if (value < BLOCK_SIZE || value > MAX_BLOCK_SIZE_LIMIT) {
+          throw new ContractValidateException(
+              "Bad MAX_BLOCK_SIZE parameter value, valid range is ["
+                  + BLOCK_SIZE + ", " + MAX_BLOCK_SIZE_LIMIT + "]");
+        }
+        break;
+      }
       case ALLOW_OPTIMIZE_TVM_STORAGE: {
         if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_2_3_PQ1)) {
           throw new ContractValidateException(
@@ -1170,7 +1183,8 @@ public class ProposalUtil {
     ALLOW_TVM_VOTE_POWER_OPTIMIZATION(103), // 0, 1
     ALLOW_TVM_RESOURCE_OPTIMIZATION(104), // 0, 1
     ALLOW_FN_DSA_512(1000), // 0, 1
-    ALLOW_ML_DSA_44(1001); // 0, 1
+    ALLOW_ML_DSA_44(1001), // 0, 1
+    MAX_BLOCK_SIZE(1002); // [2_000_000, 20_000_000]
     private long code;
 
     ProposalType(long code) {
