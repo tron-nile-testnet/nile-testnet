@@ -38,7 +38,6 @@ import com.google.protobuf.Descriptors.EnumDescriptor;
 import com.google.protobuf.Descriptors.EnumValueDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.ExtensionRegistry;
-import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 import com.google.protobuf.UnknownFieldSet;
 import java.io.IOException;
@@ -54,12 +53,14 @@ import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
+import org.tron.common.crypto.pqc.PQAuthSigWire;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.Commons;
 import org.tron.common.utils.StringUtil;
 import org.tron.core.Constant;
 import org.tron.core.config.args.Args;
 import org.tron.core.services.http.HttpSelfFormatFieldName;
+import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.contract.BalanceContract;
 
 /**
@@ -645,6 +646,11 @@ public class JsonFormat {
       if (tokenizer.tryConsume("null")) {
         return;
       }
+      if (type == PQAuthSig.getDescriptor() && field.getContainingOneof() != null
+          && builder.hasOneof(field.getContainingOneof())
+          && builder.getOneofFieldDescriptor(field.getContainingOneof()) != field) {
+        throw tokenizer.parseExceptionPreviousToken("Conflicting oneof fields");
+      }
       boolean array = tokenizer.tryConsume("[");
 
       if (array) {
@@ -839,9 +845,12 @@ public class JsonFormat {
     if (unknown) {
       ByteString data = tokenizer.consumeByteString("", selfType);
       try {
+        if (field.getMessageType() == PQAuthSig.getDescriptor()) {
+          PQAuthSigWire.checkTransactionSignature(data.toByteArray());
+        }
         subBuilder.mergeFrom(data);
         return subBuilder.build();
-      } catch (InvalidProtocolBufferException e) {
+      } catch (IOException e) {
         throw tokenizer.parseException("Failed to build " + field.getFullName() + " from " + data);
       }
     }

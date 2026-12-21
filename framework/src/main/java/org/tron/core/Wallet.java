@@ -195,7 +195,6 @@ import org.tron.core.exception.ZksnarkException;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.TronNetService;
 import org.tron.core.net.message.adv.TransactionMessage;
-import org.tron.core.store.AccountIdIndexStore;
 import org.tron.core.store.AccountStore;
 import org.tron.core.store.AccountTraceStore;
 import org.tron.core.store.BalanceTraceStore;
@@ -239,6 +238,7 @@ import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.PQScheme;
 import org.tron.protos.Protocol.Permission;
 import org.tron.protos.Protocol.Permission.PermissionType;
+import org.tron.protos.Protocol.PqPublicKeyRecord;
 import org.tron.protos.Protocol.Proposal;
 import org.tron.protos.Protocol.Transaction;
 import org.tron.protos.Protocol.Transaction.Contract;
@@ -346,8 +346,12 @@ public class Wallet {
   }
 
   public Account getAccount(Account account) {
-    AccountStore accountStore = chainBaseManager.getAccountStore();
-    AccountCapsule accountCapsule = accountStore.get(account.getAddress().toByteArray());
+    return dbManager.withHeadSignatureState(
+        () -> accountResponse(account.getAddress().toByteArray(), true));
+  }
+
+  private Account accountResponse(byte[] address, boolean sortFrozen) {
+    AccountCapsule accountCapsule = chainBaseManager.getAccountStore().get(address);
     if (accountCapsule == null) {
       return null;
     }
@@ -367,8 +371,15 @@ public class Wallet {
         + BLOCK_PRODUCED_INTERVAL * accountCapsule.getLatestConsumeFreeTime());
     accountCapsule.setLatestConsumeTimeForEnergy(genesisTimeStamp
         + BLOCK_PRODUCED_INTERVAL * accountCapsule.getLatestConsumeTimeForEnergy());
-    sortFrozenV2List(accountCapsule);
-    return accountCapsule.getInstance();
+    if (sortFrozen) {
+      sortFrozenV2List(accountCapsule);
+    }
+    Account.Builder response = accountCapsule.getInstance().toBuilder().clearPqPublicKey();
+    PqPublicKeyRecord record = chainBaseManager.getPqPublicKeyStore().find(address);
+    if (record != null) {
+      response.setPqPublicKey(record);
+    }
+    return response.build();
   }
 
   private void sortFrozenV2List(AccountCapsule accountCapsule) {
@@ -392,34 +403,10 @@ public class Wallet {
   }
 
   public Account getAccountById(Account account) {
-    AccountStore accountStore = chainBaseManager.getAccountStore();
-    AccountIdIndexStore accountIdIndexStore = chainBaseManager.getAccountIdIndexStore();
-    byte[] address = accountIdIndexStore.get(account.getAccountId());
-    if (address == null) {
-      return null;
-    }
-    AccountCapsule accountCapsule = accountStore.get(address);
-    if (accountCapsule == null) {
-      return null;
-    }
-    accountCapsule.importAllAsset();
-    BandwidthProcessor processor = new BandwidthProcessor(chainBaseManager);
-    processor.updateUsage(accountCapsule);
-
-    EnergyProcessor energyProcessor = new EnergyProcessor(
-        chainBaseManager.getDynamicPropertiesStore(),
-        chainBaseManager.getAccountStore());
-    energyProcessor.updateUsage(accountCapsule);
-
-    long genesisTimeStamp = chainBaseManager.getGenesisBlock().getTimeStamp();
-    accountCapsule.setLatestConsumeTime(genesisTimeStamp
-        + BLOCK_PRODUCED_INTERVAL * accountCapsule.getLatestConsumeTime());
-    accountCapsule.setLatestConsumeFreeTime(genesisTimeStamp
-        + BLOCK_PRODUCED_INTERVAL * accountCapsule.getLatestConsumeFreeTime());
-    accountCapsule.setLatestConsumeTimeForEnergy(genesisTimeStamp
-        + BLOCK_PRODUCED_INTERVAL * accountCapsule.getLatestConsumeTimeForEnergy());
-
-    return accountCapsule.getInstance();
+    return dbManager.withHeadSignatureState(() -> {
+      byte[] address = chainBaseManager.getAccountIdIndexStore().get(account.getAccountId());
+      return address == null ? null : accountResponse(address, false);
+    });
   }
 
   /**
@@ -711,6 +698,10 @@ public class Wallet {
   }
 
   public TransactionSignWeight getTransactionSignWeight(Transaction trx) {
+    return dbManager.withHeadSignatureState(() -> getTransactionSignWeightAtHead(trx));
+  }
+
+  private TransactionSignWeight getTransactionSignWeightAtHead(Transaction trx) {
     TransactionSignWeight.Builder tswBuilder = TransactionSignWeight.newBuilder();
     TransactionSignWeight.Result.Builder resultBuilder = TransactionSignWeight.Result.newBuilder();
     int contractCount = trx.getRawData().getContractCount();
@@ -750,6 +741,9 @@ public class Wallet {
       resultBuilder.setMessage("Invalid transaction: no valid contract");
     } else {
       try {
+        DynamicPropertiesStore properties = chainBaseManager.getDynamicPropertiesStore();
+        boolean parentRules = properties.supportPqPublicKeyRegistration();
+        TransactionCapsule.validatePqSignatureFormat(trx, properties);
         Contract contract = trx.getRawData().getContract(0);
         byte[] owner = TransactionCapsule.getOwner(contract);
         AccountCapsule account = chainBaseManager.getAccountStore().get(owner);
@@ -775,13 +769,14 @@ public class Wallet {
         long currentWeight = 0L;
         if (trx.getSignatureCount() > 0) {
           currentWeight = TransactionCapsule.checkWeight(permission, trx.getSignatureList(),
-              Sha256Hash.hash(trx.getRawData().toByteArray()), approveList, true);
+              Sha256Hash.hash(trx.getRawData().toByteArray()), approveList,
+              !parentRules || properties.allowStrictEcdsaValidation(), parentRules);
         }
         if (trx.getPqAuthSigCount() > 0) {
           try {
             currentWeight = StrictMathWrapper.addExact(currentWeight,
                 TransactionCapsule.validatePQSignatureGetWeight(trx, permission,
-                    chainBaseManager.getDynamicPropertiesStore(), approveList));
+                    properties, chainBaseManager.getPqPublicKeyStore(), approveList));
           } catch (ArithmeticException e) {
             throw new PermissionException("weight overflow");
           }
@@ -793,7 +788,7 @@ public class Wallet {
         } else {
           resultBuilder.setCode(TransactionSignWeight.Result.response_code.NOT_ENOUGH_PERMISSION);
         }
-      } catch (SignatureFormatException signEx) {
+      } catch (SignatureFormatException | ValidateSignatureException signEx) {
         resultBuilder.setCode(TransactionSignWeight.Result.response_code.SIGNATURE_FORMAT_ERROR);
         resultBuilder.setMessage(signEx.getMessage());
       } catch (SignatureException signEx) {
@@ -813,6 +808,10 @@ public class Wallet {
   }
 
   public TransactionApprovedList getTransactionApprovedList(Transaction trx) {
+    return dbManager.withHeadSignatureState(() -> getTransactionApprovedListAtHead(trx));
+  }
+
+  private TransactionApprovedList getTransactionApprovedListAtHead(Transaction trx) {
     TransactionApprovedList.Builder tswBuilder = TransactionApprovedList.newBuilder();
     TransactionApprovedList.Result.Builder resultBuilder = TransactionApprovedList.Result
         .newBuilder();
@@ -853,6 +852,9 @@ public class Wallet {
       resultBuilder.setMessage("Invalid transaction: no valid contract");
     } else {
       try {
+        DynamicPropertiesStore properties = chainBaseManager.getDynamicPropertiesStore();
+        boolean parentRules = properties.supportPqPublicKeyRegistration();
+        TransactionCapsule.validatePqSignatureFormat(trx, properties);
         Contract contract = trx.getRawData().getContract(0);
         byte[] owner = TransactionCapsule.getOwner(contract);
         AccountCapsule account = chainBaseManager.getAccountStore().get(owner);
@@ -878,15 +880,15 @@ public class Wallet {
         if (trx.getSignatureCount() > 0) {
           byte[] hash = Sha256Hash.hash(trx.getRawData().toByteArray());
           TransactionCapsule.checkWeight(permission, trx.getSignatureList(), hash,
-              approveList, true);
+              approveList, !parentRules || properties.allowStrictEcdsaValidation(), parentRules);
         }
         if (trx.getPqAuthSigCount() > 0) {
           TransactionCapsule.validatePQSignatureGetWeight(trx, permission,
-              chainBaseManager.getDynamicPropertiesStore(), approveList);
+              properties, chainBaseManager.getPqPublicKeyStore(), approveList);
         }
         tswBuilder.addAllApprovedList(approveList);
         resultBuilder.setCode(TransactionApprovedList.Result.response_code.SUCCESS);
-      } catch (SignatureFormatException signEx) {
+      } catch (SignatureFormatException | ValidateSignatureException signEx) {
         resultBuilder.setCode(TransactionApprovedList.Result.response_code.SIGNATURE_FORMAT_ERROR);
         resultBuilder.setMessage(signEx.getMessage());
       } catch (SignatureException signEx) {
@@ -1747,6 +1749,11 @@ public class Wallet {
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
         .setKey("getAllowHardenExchangeCalculation")
         .setValue(dbManager.getDynamicPropertiesStore().getAllowHardenExchangeCalculation())
+        .build());
+
+    builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
+        .setKey("getPqPublicKeyRegistrationFee")
+        .setValue(dbManager.getDynamicPropertiesStore().getPqPublicKeyRegistrationFee())
         .build());
 
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()

@@ -17,6 +17,7 @@ import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.function.Supplier;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -31,6 +32,7 @@ import org.tron.common.utils.ForkController;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.capsule.AccountCapsule;
 import org.tron.core.capsule.TransactionCapsule;
+import org.tron.core.db.Manager;
 import org.tron.core.services.http.servlets.Util;
 import org.tron.core.store.AccountStore;
 import org.tron.core.store.DynamicPropertiesStore;
@@ -73,6 +75,10 @@ public class SignatureQueryTest {
     when(manager.getAccountStore()).thenReturn(accountStore);
     wallet = new Wallet();
     ReflectionTestUtils.setField(wallet, "chainBaseManager", manager);
+    Manager dbManager = mock(Manager.class);
+    when(dbManager.withHeadSignatureState(any())).thenAnswer(invocation ->
+        invocation.<Supplier<?>>getArgument(0).get());
+    ReflectionTestUtils.setField(wallet, "dbManager", dbManager);
 
     byte[] privateKey = new byte[32];
     privateKey[31] = 10;

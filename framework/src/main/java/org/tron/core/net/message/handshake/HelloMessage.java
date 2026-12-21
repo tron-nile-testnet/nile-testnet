@@ -4,6 +4,7 @@ import com.google.protobuf.ByteString;
 import lombok.Getter;
 import org.apache.commons.lang3.StringUtils;
 import org.tron.common.crypto.pqc.PQAuthSigValidator;
+import org.tron.common.crypto.pqc.PQAuthSigWire;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.common.utils.WalletUtil;
@@ -32,6 +33,7 @@ public class HelloMessage extends TronMessage {
   public HelloMessage(byte[] data) throws Exception {
     super(MessageTypes.P2P_HELLO.asByte(), data);
     checkRawSize(data.length);
+    PQAuthSigWire.checkHello(data);
     this.helloMessage = ProtoUtil.parseFrom(Protocol.HelloMessage.parser(), data);
     // The shared parser discards unknown fields. Check the original PQ witness when present.
     if (helloMessage.hasPqAuthSig() && PQAuthSigValidator.hasUnknownFields(
@@ -215,7 +217,8 @@ public class HelloMessage extends TronMessage {
 
     // PQ signatures are bounded by scheme and reject nested unknown fields.
     if (this.helloMessage.hasPqAuthSig()
-        && !PQAuthSigValidator.isLengthWithinBounds(this.helloMessage.getPqAuthSig())) {
+        && (!this.helloMessage.getPqAuthSig().hasPublicKey()
+            || !PQAuthSigValidator.isLengthWithinBounds(this.helloMessage.getPqAuthSig()))) {
       return false;
     }
 

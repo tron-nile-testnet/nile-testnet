@@ -35,6 +35,7 @@ public class Chainbase implements IRevokingDB {
   private ThreadLocal<Cursor> cursor = new ThreadLocal<>();
   private ThreadLocal<Long> offset = new ThreadLocal<>();
   private Snapshot head;
+  private final ThreadLocal<Snapshot> readSnapshot = new ThreadLocal<>();
 
   public Chainbase(Snapshot head) {
     this.head = head;
@@ -67,6 +68,10 @@ public class Chainbase implements IRevokingDB {
   }
 
   private Snapshot head() {
+    Snapshot snapshot = readSnapshot.get();
+    if (snapshot != null) {
+      return snapshot;
+    }
     if (cursor.get() == null) {
       return head;
     }
@@ -95,6 +100,18 @@ public class Chainbase implements IRevokingDB {
     }
   }
 
+  public void setReadSnapshot(Snapshot snapshot) {
+    if (snapshot == null) {
+      readSnapshot.remove();
+    } else {
+      readSnapshot.set(snapshot);
+    }
+  }
+
+  public Snapshot getReadSnapshot() {
+    return readSnapshot.get();
+  }
+
   public Snapshot getHead() {
     return head();
   }
@@ -120,11 +137,17 @@ public class Chainbase implements IRevokingDB {
 
   @Override
   public synchronized void put(byte[] key, byte[] value) {
+    if (getReadSnapshot() != null) {
+      throw new IllegalStateException("Cannot write through a read-only snapshot");
+    }
     head().put(key, value);
   }
 
   @Override
   public synchronized void delete(byte[] key) {
+    if (getReadSnapshot() != null) {
+      throw new IllegalStateException("Cannot delete through a read-only snapshot");
+    }
     head().remove(key);
   }
 

@@ -47,3 +47,10 @@ message AccountPermissionUpdateContract {
   Permission witness = 3; //Can be empty
   repeated Permission actives = 4; //Empty is invalidate
 }
+
+message PqPublicKeyRegisterContract {
+  bytes owner_address = 1;
+  bytes signer_address = 2;
+  PQScheme scheme = 3;
+  bytes public_key = 4;
+}

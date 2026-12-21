@@ -1,5 +1,6 @@
 package org.tron.common.crypto.pqc;
 
+import org.tron.common.utils.DecodeUtil;
 import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.PQScheme;
 
@@ -30,7 +31,16 @@ public final class PQAuthSigValidator {
     if (!PQSchemeRegistry.contains(scheme)) {
       return false;
     }
-    return pqAuthSig.getPublicKey().size() == PQSchemeRegistry.getPublicKeyLength(scheme)
-        && PQSchemeRegistry.isValidSignatureLength(scheme, pqAuthSig.getSignature().size());
+    if (!PQSchemeRegistry.isValidSignatureLength(scheme, pqAuthSig.getSignature().size())) {
+      return false;
+    }
+    switch (pqAuthSig.getKeySourceCase()) {
+      case PUBLIC_KEY:
+        return pqAuthSig.getPublicKey().size() == PQSchemeRegistry.getPublicKeyLength(scheme);
+      case SIGNER_ADDRESS:
+        return DecodeUtil.addressValid(pqAuthSig.getSignerAddress().toByteArray());
+      default:
+        return false;
+    }
   }
 }

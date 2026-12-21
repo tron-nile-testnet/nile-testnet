@@ -1,6 +1,7 @@
 package org.tron.core.net.message.adv;
 
 import com.google.protobuf.CodedInputStream;
+import org.tron.common.crypto.pqc.PQAuthSigWire;
 import org.tron.common.overlay.message.Message;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.capsule.TransactionCapsule;
@@ -14,6 +15,7 @@ public class TransactionMessage extends TronMessage {
 
   public TransactionMessage(byte[] data) throws Exception {
     super(data);
+    PQAuthSigWire.checkTransaction(data);
     CodedInputStream input = getCodedInputStream(data);
     this.transactionCapsule = new TransactionCapsule(input);
     input.checkLastTagWas(0);

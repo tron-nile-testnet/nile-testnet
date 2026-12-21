@@ -8,6 +8,7 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -41,8 +42,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
@@ -53,6 +56,8 @@ import org.tron.api.GrpcAPI;
 import org.tron.common.BaseMethodTest;
 import org.tron.common.TestConstants;
 import org.tron.common.crypto.ECKey;
+import org.tron.common.crypto.pqc.MLDSA44;
+import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.exit.ExitManager;
 import org.tron.common.exit.ExitManagerTestUtil;
 import org.tron.common.logsfilter.EventPluginLoader;
@@ -107,6 +112,7 @@ import org.tron.core.exception.DupTransactionException;
 import org.tron.core.exception.EventBloomException;
 import org.tron.core.exception.HeaderNotFound;
 import org.tron.core.exception.ItemNotFoundException;
+import org.tron.core.exception.LocalBlockStateException;
 import org.tron.core.exception.NonCommonBlockException;
 import org.tron.core.exception.ReceiptCheckErrException;
 import org.tron.core.exception.TaposException;
@@ -133,6 +139,7 @@ import org.tron.protos.Protocol.AccountType;
 import org.tron.protos.Protocol.Block;
 import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.PQScheme;
+import org.tron.protos.Protocol.Permission;
 import org.tron.protos.Protocol.Transaction;
 import org.tron.protos.Protocol.Transaction.Contract.ContractType;
 import org.tron.protos.contract.AccountContract;
@@ -1924,6 +1931,601 @@ public class ManagerTest extends BaseMethodTest {
       ReflectUtils.setFieldValue(dbManager, "eventPluginLoaded", false);
       Args.getSolidityContractLogTriggerMap().clear();
       Args.getSolidityContractEventTriggerMap().clear();
+    }
+  }
+
+  @Test
+  public void pqSelfRegistrationUsesFullKeyAndRollsBackWithPendingSession() throws Exception {
+    dbManager.stopRePushThread();
+    byte[] witnessKey = ByteArray.fromHexString(privateKey);
+    ByteString witness = ByteString.copyFrom(ECKey.fromPrivate(witnessKey).getAddress());
+    chainManager.getWitnessScheduleStore().saveActiveWitnesses(new ArrayList<>());
+    chainManager.addWitness(witness);
+    long time = 1533529947843L;
+    BlockCapsule parent = new BlockCapsule(blockGenerate.getSignedBlock(witness, time, witnessKey));
+    dbManager.pushBlock(parent);
+    chainManager.getDynamicPropertiesStore().saveAllowMlDsa44(1L);
+
+    MLDSA44 pqKey = new MLDSA44();
+    ByteString signer = ByteString.copyFrom(pqKey.getAddress());
+    ByteString publicKey = ByteString.copyFrom(pqKey.getPublicKey());
+    long balance = 1_000_000_000L;
+    chainManager.getAccountStore().put(signer.toByteArray(),
+        new AccountCapsule(Account.newBuilder().setAddress(signer).setBalance(balance).build()));
+    AccountContract.PqPublicKeyRegisterContract request =
+        AccountContract.PqPublicKeyRegisterContract.newBuilder()
+            .setOwnerAddress(signer).setSignerAddress(signer).setScheme(PQScheme.ML_DSA_44)
+            .setPublicKey(publicKey).build();
+    TransactionCapsule registration = signPqRegistration(request, pqKey, parent, time + 60_000);
+    assertThrows(ValidateSignatureException.class, () -> dbManager.pushTransaction(registration));
+
+    chainManager.getDynamicPropertiesStore().saveLatestVersion(42);
+    Transaction addressOnly = registration.getInstance().toBuilder()
+        .setPqAuthSig(0, registration.getInstance().getPqAuthSig(0).toBuilder()
+            .setSignerAddress(signer)).build();
+    assertThrows(ValidateSignatureException.class,
+        () -> dbManager.pushTransaction(new TransactionCapsule(addressOnly)));
+    Assert.assertTrue(dbManager.pushTransaction(registration));
+    Assert.assertEquals(publicKey,
+        chainManager.getPqPublicKeyStore().find(signer.toByteArray()).getPublicKey());
+    long registrationFee = chainManager.getDynamicPropertiesStore().getPqPublicKeyRegistrationFee();
+    Assert.assertTrue(chainManager.getAccountStore().get(signer.toByteArray()).getBalance()
+        <= balance - registrationFee);
+
+    TransactionCapsule duplicate = signPqRegistration(request, pqKey, parent, time + 60_001);
+    assertThrows(ContractValidateException.class, () -> dbManager.pushTransaction(duplicate));
+
+    MLDSA44 otherKey = new MLDSA44();
+    ByteString other = ByteString.copyFrom(otherKey.getAddress());
+    AccountContract.PqPublicKeyRegisterContract sponsored = request.toBuilder()
+        .setSignerAddress(other).setPublicKey(ByteString.copyFrom(otherKey.getPublicKey())).build();
+    Assert.assertTrue(dbManager.pushTransaction(
+        signPqRegistration(sponsored, pqKey, parent, time + 60_002)));
+    Assert.assertNotNull(chainManager.getAccountStore().get(other.toByteArray()));
+    Assert.assertEquals(1, chainManager.getAccountStore().get(signer.toByteArray())
+        .getPermissionById(0).getKeysCount());
+
+    dbManager.getSession().reset();
+    Assert.assertNull(chainManager.getPqPublicKeyStore().find(signer.toByteArray()));
+    Assert.assertNull(chainManager.getPqPublicKeyStore().find(other.toByteArray()));
+    Assert.assertNull(chainManager.getAccountStore().get(other.toByteArray()));
+    Assert.assertEquals(balance,
+        chainManager.getAccountStore().get(signer.toByteArray()).getBalance());
+  }
+
+  private TransactionCapsule signPqRegistration(AccountContract.PqPublicKeyRegisterContract request,
+      MLDSA44 signer, BlockCapsule parent, long expiration) {
+    TransactionCapsule unsigned = new TransactionCapsule(
+        request, ContractType.PqPublicKeyRegisterContract);
+    unsigned.setReference(parent.getNum(), parent.getBlockId().getBytes());
+    unsigned.setExpiration(expiration);
+    PQAuthSig signature = PQAuthSig.newBuilder().setScheme(PQScheme.ML_DSA_44)
+        .setPublicKey(ByteString.copyFrom(signer.getPublicKey()))
+        .setSignature(ByteString.copyFrom(signer.sign(unsigned.getTransactionId().getBytes())))
+        .build();
+    return new TransactionCapsule(
+        unsigned.getInstance().toBuilder().addPqAuthSig(signature).build());
+  }
+
+  @Test
+  public void pqGenerationDefersEarlierUseOnlyForSuccessfulRegistration() throws Exception {
+    dbManager.stopRePushThread();
+    byte[] witnessKey = ByteArray.fromHexString(privateKey);
+    ByteString witness = ByteString.copyFrom(ECKey.fromPrivate(witnessKey).getAddress());
+    chainManager.getWitnessScheduleStore().saveActiveWitnesses(new ArrayList<>());
+    chainManager.addWitness(witness);
+    long time = 1533529947843L;
+    BlockCapsule parent = new BlockCapsule(blockGenerate.getSignedBlock(witness, time, witnessKey));
+    dbManager.pushBlock(parent);
+    DynamicPropertiesStore properties = chainManager.getDynamicPropertiesStore();
+    properties.saveLatestVersion(42);
+    properties.saveAllowMlDsa44(1L);
+    MLDSA44 key = new MLDSA44();
+    ByteString signer = ByteString.copyFrom(key.getAddress());
+    ByteString publicKey = ByteString.copyFrom(key.getPublicKey());
+    long balance = 1_000_000_000L;
+    chainManager.getAccountStore().put(key.getAddress(), new AccountCapsule(
+        Account.newBuilder().setAddress(signer).setBalance(balance).build()));
+    AccountContract.PqPublicKeyRegisterContract request =
+        AccountContract.PqPublicKeyRegisterContract.newBuilder()
+            .setOwnerAddress(signer).setSignerAddress(signer).setScheme(PQScheme.ML_DSA_44)
+            .setPublicKey(publicKey).build();
+    TransactionCapsule registration = signPqRegistration(request, key, parent, time + 60_000);
+    TransactionCapsule unsigned = transfer(key.getAddress(), witness.toByteArray(), 77L,
+        parent, time + 60_000);
+    PQAuthSig sig = PQAuthSig.newBuilder().setScheme(PQScheme.ML_DSA_44).setPublicKey(publicKey)
+        .setSignature(ByteString.copyFrom(key.sign(unsigned.getTransactionId().getBytes())))
+        .build();
+    TransactionCapsule full = new TransactionCapsule(unsigned.getInstance().toBuilder()
+        .addPqAuthSig(sig).build());
+    Param.Miner miner = Param.getInstance().new Miner(witnessKey, witness, witness);
+    Assert.assertTrue(dbManager.pushTransaction(full));
+    Assert.assertTrue(dbManager.pushTransaction(registration));
+    TransactionCapsule second = transfer(key.getAddress(), witness.toByteArray(), 78L,
+        parent, time + 60_000);
+    TransactionCapsule reference = new TransactionCapsule(second.getInstance().toBuilder()
+        .addPqAuthSig(sig.toBuilder().setSignerAddress(signer)
+            .setSignature(ByteString.copyFrom(key.sign(second.getTransactionId().getBytes()))))
+        .build());
+    Assert.assertTrue(dbManager.pushTransaction(reference));
+    Assert.assertTrue(reference.requiresBlockReverification());
+    Assert.assertFalse(full.requiresBlockReverification());
+    reference.setTime(System.currentTimeMillis());
+    full.setTime(System.currentTimeMillis());
+    BlockCapsule block = dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE);
+    Assert.assertEquals(1, block.getTransactions().size());
+    Assert.assertEquals(registration.getTransactionId(),
+        block.getTransactions().get(0).getTransactionId());
+    Assert.assertTrue(dbManager.getPendingTransactions().contains(full));
+    dbManager.pushBlock(block);
+    long committed = balance - block.getResult().getInstance().getTransactioninfo(0).getFee();
+    Assert.assertEquals(committed,
+        chainManager.getAccountStore().get(key.getAddress()).getBalance());
+    Assert.assertTrue(full.isVerified());
+    Assert.assertTrue(reference.isVerified());
+    Assert.assertTrue(dbManager.getRePushTransactions().remove(reference));
+    dbManager.rePush(reference);
+    Assert.assertEquals(committed, context.getBean(Wallet.class)
+        .getAccount(Account.newBuilder().setAddress(signer).build()).getBalance());
+    Assert.assertTrue(
+        chainManager.getAccountStore().get(key.getAddress()).getBalance() < committed);
+    Assert.assertFalse(reference.requiresBlockReverification());
+    Assert.assertTrue(reference.hasVerificationFor(block.getBlockId(), reference.getInstance()));
+
+    // A repeat registration fails. Its target must be released for the earlier transfer.
+    TransactionCapsule duplicate = signPqRegistration(request, key, parent, time + 60_001);
+    dbManager.getRePushTransactions().add(duplicate);
+    BlockCapsule child = dbManager.generateBlock(miner, time + 6000, Long.MAX_VALUE);
+    Assert.assertEquals(2, child.getTransactions().size());
+    Assert.assertTrue(child.getTransactions().stream()
+        .anyMatch(tx -> tx.getTransactionId().equals(full.getTransactionId())));
+    Assert.assertTrue(child.getTransactions().stream()
+        .anyMatch(tx -> tx.getTransactionId().equals(reference.getTransactionId())));
+    dbManager.pushBlock(child);
+  }
+
+  @Test
+  public void pqSponsoredRegistrationSeparatesPendingAndParentState() throws Exception {
+    dbManager.stopRePushThread();
+    byte[] witnessKey = ByteArray.fromHexString(privateKey);
+    ByteString witness = ByteString.copyFrom(ECKey.fromPrivate(witnessKey).getAddress());
+    chainManager.getWitnessScheduleStore().saveActiveWitnesses(new ArrayList<>());
+    chainManager.addWitness(witness);
+    long time = 1533529947843L;
+    BlockCapsule parent = new BlockCapsule(blockGenerate.getSignedBlock(witness, time, witnessKey));
+    dbManager.pushBlock(parent);
+    chainManager.getDynamicPropertiesStore().saveLatestVersion(42);
+    chainManager.getDynamicPropertiesStore().saveAllowMlDsa44(1L);
+
+    ECKey ownerKey = new ECKey(Utils.getRandom());
+    ByteString owner = ByteString.copyFrom(ownerKey.getAddress());
+    long initialBalance = 1_000_000_000L;
+    MLDSA44 pqKey = new MLDSA44();
+    ByteString signer = ByteString.copyFrom(pqKey.getAddress());
+    ByteString publicKey = ByteString.copyFrom(pqKey.getPublicKey());
+    Permission original = AccountCapsule.getDefaultPermission(owner);
+    chainManager.getAccountStore().put(owner.toByteArray(), new AccountCapsule(
+        Account.newBuilder().setAddress(owner).setBalance(initialBalance)
+            .setOwnerPermission(original).build()));
+    TransactionCapsule registration = new TransactionCapsule(
+        AccountContract.PqPublicKeyRegisterContract.newBuilder()
+            .setOwnerAddress(owner).setSignerAddress(signer).setScheme(PQScheme.ML_DSA_44)
+            .setPublicKey(publicKey).build(),
+        ContractType.PqPublicKeyRegisterContract);
+    registration.setReference(parent.getNum(), parent.getBlockId().getBytes());
+    registration.setExpiration(time + 60_000);
+    registration.sign(ownerKey.getPrivKeyBytes());
+
+    // An unrelated account already authorizes both keys. Even an extra PQ signature
+    // after the ECDSA threshold is met creates a dependency on the sponsored binding.
+    ECKey other = new ECKey(Utils.getRandom());
+    ByteString otherAddress = ByteString.copyFrom(other.getAddress());
+    Permission mixed = AccountCapsule.getDefaultPermission(otherAddress).toBuilder()
+        .addKeys(Protocol.Key.newBuilder().setAddress(signer).setWeight(1)).build();
+    chainManager.getAccountStore().put(other.getAddress(), new AccountCapsule(
+        Account.newBuilder().setAddress(otherAddress).setBalance(initialBalance)
+            .setOwnerPermission(mixed).build()));
+    TransactionCapsule transfer = transfer(other.getAddress(), witness.toByteArray(), 1L,
+        parent, time + 60_000);
+    transfer.sign(other.getPrivKeyBytes());
+    PQAuthSig signature = PQAuthSig.newBuilder().setScheme(PQScheme.ML_DSA_44)
+        .setSignerAddress(signer)
+        .setSignature(ByteString.copyFrom(pqKey.sign(transfer.getTransactionId().getBytes())))
+        .build();
+    TransactionCapsule byAddress = new TransactionCapsule(
+        transfer.getInstance().toBuilder().addPqAuthSig(signature).build());
+    Transaction fullKey = transfer.getInstance().toBuilder()
+        .addPqAuthSig(signature.toBuilder().setPublicKey(publicKey)).build();
+    Assert.assertTrue(fullKey.getSerializedSize() - byAddress.getInstance().getSerializedSize()
+        >= publicKey.size() - signer.size());
+
+    Account query = Account.newBuilder().setAddress(signer).build();
+    Wallet wallet = context.getBean(Wallet.class);
+    Assert.assertTrue(dbManager.pushTransaction(registration));
+    Assert.assertNotNull(chainManager.getPqPublicKeyStore().find(signer.toByteArray()));
+    Assert.assertNull(wallet.getAccount(query));
+    Assert.assertTrue(dbManager.getPendingTransactions().remove(registration));
+    Assert.assertTrue(dbManager.pushTransaction(byAddress));
+    Assert.assertTrue(byAddress.requiresBlockReverification());
+    Assert.assertFalse(byAddress.hasVerificationFor(parent.getBlockId(), byAddress.getInstance()));
+    BlockCapsule isolated = blockWithTransfer(time + 3000, parent.getNum() + 1,
+        parent.getBlockId().getByteString(), Collections.singletonMap(witness, privateKey),
+        new TransactionCapsule(byAddress.getInstance()));
+    Assert.assertEquals(1, dbManager.getVerifyTxs(isolated).size());
+    assertThrows(ValidateSignatureException.class, () -> dbManager.pushBlock(isolated));
+    Assert.assertEquals(parent.getBlockId(), chainManager.getHeadBlockId());
+    TransactionCapsule full = new TransactionCapsule(fullKey);
+    assertThrows(ValidateSignatureException.class,
+        () -> PqBlockSigners.check(Arrays.asList(full, registration)));
+    assertThrows(ValidateSignatureException.class,
+        () -> PqBlockSigners.check(Arrays.asList(registration, full)));
+
+    BlockCapsule sameBlock = blockWithTransfer(time + 3000, parent.getNum() + 1,
+        parent.getBlockId().getByteString(), Collections.singletonMap(witness, privateKey),
+        registration);
+    sameBlock.addTransaction(byAddress);
+    sameBlock.setMerkleRoot();
+    sameBlock.sign(witnessKey);
+    assertThrows(ValidateSignatureException.class, () -> dbManager.pushBlock(sameBlock));
+    Assert.assertEquals(parent.getBlockId(), chainManager.getHeadBlockId());
+    Assert.assertNull(wallet.getAccount(query));
+    Assert.assertEquals(initialBalance,
+        chainManager.getAccountStore().get(owner.toByteArray()).getBalance());
+
+    BlockCapsule registrationBlock = blockWithTransfer(time + 3000, parent.getNum() + 1,
+        parent.getBlockId().getByteString(), Collections.singletonMap(witness, privateKey),
+        registration);
+    BlockCapsule externalRegistration = new BlockCapsule(registrationBlock.getInstance());
+    Thread.currentThread().interrupt();
+    try {
+      assertThrows(LocalBlockStateException.class, () -> dbManager.pushBlock(externalRegistration));
+      Assert.assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+    Assert.assertEquals(parent.getBlockId(), chainManager.getHeadBlockId());
+    dbManager.pushBlock(externalRegistration);
+    Protocol.TransactionInfo receipt =
+        externalRegistration.getResult().getInstance().getTransactioninfo(0);
+    DynamicPropertiesStore properties = chainManager.getDynamicPropertiesStore();
+    long registrationFees = properties.getPqPublicKeyRegistrationFee()
+        + properties.getCreateNewAccountFeeInSystemContract();
+    Assert.assertEquals(registrationFees + receipt.getReceipt().getNetFee(), receipt.getFee());
+    Assert.assertEquals(initialBalance - receipt.getFee(),
+        chainManager.getAccountStore().get(owner.toByteArray()).getBalance());
+    Assert.assertEquals(publicKey, wallet.getAccount(query).getPqPublicKey().getPublicKey());
+    Assert.assertNotNull(chainManager.getAccountStore().get(signer.toByteArray()));
+    Permission permission = chainManager.getAccountStore().get(owner.toByteArray())
+        .getPermissionById(0);
+    Assert.assertEquals(original, permission);
+    Assert.assertFalse(wallet.getAccount(Account.newBuilder().setAddress(owner).build())
+        .hasPqPublicKey());
+
+    // Model a registration block that has been accepted but has not yet solidified.
+    properties.saveLatestSolidifiedBlockNum(parent.getNum());
+    dbManager.getRevokingStore().setMaxSize(4);
+    chainManager.getKhaosDb().setMaxSize(4);
+    byAddress.setTime(System.currentTimeMillis());
+    Assert.assertTrue(dbManager.pushTransaction(byAddress));
+    Assert.assertTrue(byAddress.hasVerificationFor(externalRegistration.getBlockId(),
+        byAddress.getInstance()));
+
+    Map<ByteString, String> witnessKeys = Collections.singletonMap(witness, privateKey);
+    BlockCapsule alternate = createTestBlockCapsule(time + 3001, parent.getNum() + 1,
+        parent.getBlockId().getByteString(), witnessKeys);
+    BlockCapsule alternateHead = createTestBlockCapsule(time + 6000, parent.getNum() + 2,
+        alternate.getBlockId().getByteString(), witnessKeys);
+    dbManager.pushBlock(alternate);
+    Assert.assertEquals(externalRegistration.getBlockId(), chainManager.getHeadBlockId());
+    Assert.assertTrue(dbManager.getRePushTransactions().contains(byAddress));
+    dbManager.pushBlock(alternateHead);
+
+    Assert.assertEquals(alternateHead.getBlockId(), chainManager.getHeadBlockId());
+    Assert.assertFalse(byAddress.isVerified());
+    Assert.assertNull(wallet.getAccount(query));
+    Assert.assertNull(chainManager.getAccountStore().get(signer.toByteArray()));
+    AccountCapsule restoredOwner = chainManager.getAccountStore().get(owner.toByteArray());
+    Assert.assertEquals(initialBalance, restoredOwner.getBalance());
+    Assert.assertEquals(original, restoredOwner.getPermissionById(0));
+    Assert.assertEquals(owner, restoredOwner.getPermissionById(0).getKeys(0).getAddress());
+    assertThrows(ValidateSignatureException.class, () -> dbManager.pushTransaction(byAddress));
+    Assert.assertTrue(dbManager.pushTransaction(new TransactionCapsule(fullKey)));
+  }
+
+  private class PqCacheFixture {
+    private final byte[] witnessKey = ByteArray.fromHexString(privateKey);
+    private final ByteString witness =
+        ByteString.copyFrom(ECKey.fromPrivate(witnessKey).getAddress());
+    private final MLDSA44 key = new MLDSA44();
+    private final ByteString signer = ByteString.copyFrom(key.getAddress());
+    private final DynamicPropertiesStore properties = chainManager.getDynamicPropertiesStore();
+    private final BlockCapsule parent;
+
+    PqCacheFixture() throws Exception {
+      dbManager.stopRePushThread();
+      chainManager.getWitnessScheduleStore().saveActiveWitnesses(new ArrayList<>());
+      chainManager.addWitness(witness);
+      parent = new BlockCapsule(blockGenerate.getSignedBlock(witness, 1623529947843L, witnessKey));
+      dbManager.pushBlock(parent);
+      properties.saveLatestVersion(42);
+      properties.saveAllowMlDsa44(1L);
+      chainManager.getAccountStore().put(key.getAddress(), new AccountCapsule(
+          Account.newBuilder().setAddress(signer).setBalance(1_000_000_000L).build()));
+    }
+
+    TransactionCapsule payment(ByteString owner) {
+      TransactionCapsule tx = transfer(owner.toByteArray(), witness.toByteArray(), 7L, parent,
+          parent.getTimeStamp() + 60_000);
+      PQAuthSig signature = PQAuthSig.newBuilder().setScheme(PQScheme.ML_DSA_44)
+          .setPublicKey(ByteString.copyFrom(key.getPublicKey()))
+          .setSignature(ByteString.copyFrom(key.sign(tx.getTransactionId().getBytes()))).build();
+      return new TransactionCapsule(tx.getInstance().toBuilder().addPqAuthSig(signature).build());
+    }
+
+    BlockCapsule external(BlockCapsule previous, TransactionCapsule... transactions) {
+      BlockCapsule block = new BlockCapsule(previous.getNum() + 1, previous.getBlockId(),
+          previous.getTimeStamp() + 3000, witness);
+      for (TransactionCapsule tx : transactions) {
+        block.addTransaction(new TransactionCapsule(tx.getInstance()));
+      }
+      block.setMerkleRoot();
+      block.sign(witnessKey);
+      return new BlockCapsule(block.getInstance());
+    }
+
+    TransactionCapsule byAddress(TransactionCapsule full) {
+      return new TransactionCapsule(full.getInstance().toBuilder()
+          .setPqAuthSig(0, full.getInstance().getPqAuthSig(0).toBuilder()
+              .setSignerAddress(signer)).build());
+    }
+
+    BlockCapsule legacyChild(BlockCapsule previous) {
+      Block.Builder builder = external(previous).getInstance().toBuilder();
+      builder.getBlockHeaderBuilder().getRawDataBuilder().setVersion(41);
+      BlockCapsule block = new BlockCapsule(builder.build());
+      block.sign(witnessKey);
+      return block;
+    }
+
+    TransactionCapsule registration() {
+      return signPqRegistration(AccountContract.PqPublicKeyRegisterContract.newBuilder()
+          .setOwnerAddress(signer).setSignerAddress(signer).setScheme(PQScheme.ML_DSA_44)
+          .setPublicKey(ByteString.copyFrom(key.getPublicKey())).build(), key, parent,
+          parent.getTimeStamp() + 60_000);
+    }
+  }
+
+  @Test
+  public void pqCacheReusesEquivalentInputsAcrossHeadsAndExternalBlock() throws Exception {
+    PqCacheFixture f = new PqCacheFixture();
+    TransactionCapsule tx = f.payment(f.signer);
+    tx.setTime(System.currentTimeMillis());
+    AtomicInteger checks = new AtomicInteger();
+    // Static mocks are thread-local. Count admission and rePush on this thread only.
+    try (MockedStatic<PQSchemeRegistry> ignored = mockStatic(PQSchemeRegistry.class, call -> {
+      if ("verify".equals(call.getMethod().getName())) {
+        checks.incrementAndGet();
+      }
+      return call.callRealMethod();
+    })) {
+      Assert.assertTrue(dbManager.pushTransaction(tx));
+      Assert.assertEquals(1, checks.get());
+      BlockCapsule next = f.external(f.parent);
+      dbManager.pushBlock(next);
+      Assert.assertTrue(dbManager.getRePushTransactions().remove(tx));
+      Assert.assertFalse(tx.hasVerificationFor(next.getBlockId(), tx.getInstance()));
+      dbManager.rePush(tx);
+      Assert.assertTrue(dbManager.getPendingTransactions().contains(tx));
+      Assert.assertTrue(tx.hasVerificationFor(next.getBlockId(), tx.getInstance()));
+      Assert.assertEquals(1, checks.get());
+
+      BlockCapsule incoming = f.external(next, tx);
+      Assert.assertFalse(incoming.generatedByMyself);
+      Assert.assertTrue(dbManager.getVerifyTxs(incoming).isEmpty());
+      Assert.assertTrue(incoming.getTransactions().get(0)
+          .hasVerificationFor(next.getBlockId(), tx.getInstance()));
+      // A hit runs only the execution-time check, with no parallel verification call.
+      BlockCapsule fresh = new BlockCapsule(incoming.getInstance());
+      TransactionCapsule observed = spy(fresh.getTransactions().get(0));
+      fresh.getTransactions().set(0, observed);
+      dbManager.pushBlock(fresh);
+      verify(observed, times(1)).validateSignature(any(AccountStore.class), any(), any(), any());
+      Assert.assertEquals(incoming.getBlockId(), chainManager.getHeadBlockId());
+      Assert.assertEquals(1, checks.get());
+    }
+  }
+
+  @Test
+  public void pqCacheSeparatesKeySourcesAndChecksConflictsOnExternalHits() throws Exception {
+    PqCacheFixture f = new PqCacheFixture();
+    TransactionCapsule full = f.payment(f.signer);
+    TransactionCapsule registration = f.registration();
+    Assert.assertTrue(dbManager.pushTransaction(full));
+    Assert.assertTrue(dbManager.pushTransaction(registration));
+    TransactionCapsule reference = f.byAddress(full);
+    Assert.assertEquals(full.getTransactionId(), reference.getTransactionId());
+    Assert.assertFalse(full.hasVerificationFor(f.parent.getBlockId(), reference.getInstance()));
+    Assert.assertEquals(1, dbManager.getVerifyTxs(f.external(f.parent, reference)).size());
+
+    BlockCapsule incoming = f.external(f.parent, full, registration);
+    Assert.assertTrue(dbManager.getVerifyTxs(incoming).isEmpty());
+    ValidateSignatureException warm = assertThrows(ValidateSignatureException.class,
+        () -> dbManager.pushBlock(new BlockCapsule(incoming.getInstance())));
+    Assert.assertTrue(dbManager.getPendingTransactions().isEmpty());
+    BlockCapsule cold = new BlockCapsule(incoming.getInstance());
+    Assert.assertEquals(2, dbManager.getVerifyTxs(cold).size());
+    ValidateSignatureException miss = assertThrows(ValidateSignatureException.class,
+        () -> dbManager.pushBlock(cold));
+    Assert.assertEquals(warm.getMessage(), miss.getMessage());
+    Assert.assertTrue(miss.getMessage().contains("same block"));
+    assertThrows(ValidateSignatureException.class,
+        () -> dbManager.pushBlock(f.external(f.parent, registration, full)));
+    Assert.assertEquals(f.parent.getBlockId(), chainManager.getHeadBlockId());
+    Assert.assertNull(chainManager.getPqPublicKeyStore().find(f.key.getAddress()));
+  }
+
+  @Test
+  public void pqCacheExternalReferenceNeedsCommittedBindingWithOrWithoutPending() throws Exception {
+    PqCacheFixture f = new PqCacheFixture();
+    TransactionCapsule registration = f.registration();
+    TransactionCapsule reference = f.byAddress(f.payment(f.signer));
+    BlockCapsule incoming = f.external(f.parent, reference);
+    ValidateSignatureException cold = assertThrows(ValidateSignatureException.class,
+        () -> dbManager.pushBlock(new BlockCapsule(incoming.getInstance())));
+    Assert.assertTrue(cold.getMessage().contains("No registered PQ public key"));
+
+    Assert.assertTrue(dbManager.pushTransaction(registration));
+    Assert.assertTrue(dbManager.pushTransaction(reference));
+    Assert.assertTrue(reference.requiresBlockReverification());
+    Assert.assertEquals(1, dbManager.getVerifyTxs(incoming).size());
+    ValidateSignatureException warm = assertThrows(ValidateSignatureException.class,
+        () -> dbManager.pushBlock(new BlockCapsule(incoming.getInstance())));
+    Assert.assertEquals(cold.getMessage(), warm.getMessage());
+    Assert.assertEquals(f.parent.getBlockId(), chainManager.getHeadBlockId());
+
+    BlockCapsule registered = f.external(f.parent, registration);
+    dbManager.pushBlock(registered);
+    BlockCapsule child = f.external(registered, reference);
+    dbManager.pushBlock(child);
+    Assert.assertEquals(child.getBlockId(), chainManager.getHeadBlockId());
+  }
+
+  @Test
+  public void pqCachePendingPermissionBecomesUsableOnlyAfterCommit() throws Exception {
+    PqCacheFixture f = new PqCacheFixture();
+    f.properties.saveAllowMultiSign(1L);
+    ECKey ownerKey = new ECKey(Utils.getRandom());
+    ByteString owner = ByteString.copyFrom(ownerKey.getAddress());
+    chainManager.getAccountStore().put(ownerKey.getAddress(), new AccountCapsule(
+        Account.newBuilder().setAddress(owner).setBalance(1_000_000_000L).build()));
+    TransactionCapsule update = new TransactionCapsule(
+        AccountContract.AccountPermissionUpdateContract.newBuilder().setOwnerAddress(owner)
+            .setOwner(AccountCapsule.createDefaultOwnerPermission(f.signer))
+            .addActives(AccountCapsule.createDefaultActivePermission(f.signer, f.properties))
+            .build(), ContractType.AccountPermissionUpdateContract);
+    update.setReference(f.parent.getNum(), f.parent.getBlockId().getBytes());
+    update.setExpiration(f.parent.getTimeStamp() + 60_000);
+    update.sign(ownerKey.getPrivKeyBytes());
+    TransactionCapsule tx = f.payment(owner);
+    Assert.assertTrue(dbManager.pushTransaction(update));
+    Assert.assertTrue(dbManager.pushTransaction(tx));
+    Assert.assertTrue(tx.requiresBlockReverification());
+    Assert.assertEquals(1, dbManager.getVerifyTxs(f.external(f.parent, tx)).size());
+    assertThrows(ValidateSignatureException.class,
+        () -> dbManager.pushBlock(f.external(f.parent, update, tx)));
+    Assert.assertEquals(f.parent.getBlockId(), chainManager.getHeadBlockId());
+    BlockCapsule committed = f.external(f.parent, update);
+    dbManager.pushBlock(committed);
+    dbManager.rePush(tx);
+    Assert.assertTrue(dbManager.getPendingTransactions().contains(tx));
+    Assert.assertFalse(tx.requiresBlockReverification());
+    Assert.assertTrue(tx.hasVerificationFor(committed.getBlockId(), tx.getInstance()));
+    dbManager.pushBlock(f.external(committed, tx));
+  }
+
+  @Test
+  public void pqCacheRechecksSchemeOnNewParentAndAfterReenable() throws Exception {
+    PqCacheFixture f = new PqCacheFixture();
+    BlockCapsule registered = f.external(f.parent, f.registration());
+    dbManager.pushBlock(registered);
+    TransactionCapsule full = f.payment(f.signer);
+    TransactionCapsule ref = f.byAddress(full);
+    Assert.assertTrue(dbManager.pushTransaction(ref));
+    BlockCapsule disabled = f.external(registered);
+    dbManager.pushBlock(disabled);
+    // Model the post-maintenance state independently of proposal scheduling.
+    f.properties.saveAllowMlDsa44(0L);
+    Assert.assertTrue(ref.isVerified());
+    Assert.assertFalse(ref.hasVerificationFor(disabled.getBlockId(), ref.getInstance()));
+    assertThrows(ValidateSignatureException.class, () -> dbManager.pushTransaction(ref));
+    Assert.assertFalse(ref.isVerified());
+    assertThrows(ValidateSignatureException.class,
+        () -> dbManager.pushBlock(f.external(disabled, full)));
+    BlockCapsule enabled = f.external(disabled);
+    dbManager.pushBlock(enabled);
+    f.properties.saveAllowMlDsa44(1L);
+    Assert.assertTrue(dbManager.pushTransaction(ref));
+    Assert.assertTrue(ref.hasVerificationFor(enabled.getBlockId(), ref.getInstance()));
+    dbManager.pushBlock(f.external(enabled, ref));
+  }
+
+  @Test
+  public void pqCacheActivationAndForkBackToLegacyParent() throws Exception {
+    PqCacheFixture f = new PqCacheFixture();
+    f.properties.saveLatestVersion(41);
+    // One active witness already voted. The next v42 header commits activation.
+    f.properties.statsByVersion(42, new byte[]{1});
+    Assert.assertFalse(f.properties.supportPqPublicKeyRegistration());
+    TransactionCapsule registration = f.registration();
+    assertThrows(ValidateSignatureException.class,
+        () -> dbManager.pushBlock(f.external(f.parent, registration)));
+    TransactionCapsule full = f.payment(f.signer);
+    Assert.assertTrue(dbManager.pushTransaction(full));
+    Assert.assertFalse(full.hasVerificationFor(f.parent.getBlockId(), full.getInstance()));
+    BlockCapsule activation = f.external(f.parent);
+    dbManager.pushBlock(activation);
+    Assert.assertTrue(f.properties.supportPqPublicKeyRegistration());
+    f.properties.saveLatestSolidifiedBlockNum(f.parent.getNum());
+    dbManager.getRevokingStore().setMaxSize(4);
+    chainManager.getKhaosDb().setMaxSize(4);
+    Assert.assertTrue(dbManager.pushTransaction(registration));
+    TransactionCapsule reference = f.byAddress(full);
+    reference.setTime(System.currentTimeMillis());
+    Assert.assertTrue(dbManager.pushTransaction(reference));
+    Assert.assertTrue(reference.requiresBlockReverification());
+
+    BlockCapsule alternate = f.legacyChild(f.parent);
+    BlockCapsule longer = f.legacyChild(alternate);
+    dbManager.pushBlock(alternate);
+    Assert.assertEquals(activation.getBlockId(), chainManager.getHeadBlockId());
+    Assert.assertTrue(dbManager.getRePushTransactions().contains(reference));
+    dbManager.pushBlock(longer);
+    Assert.assertEquals(longer.getBlockId(), chainManager.getHeadBlockId());
+    Assert.assertEquals(41, f.properties.getLatestVersion());
+    Assert.assertFalse(reference.isVerified());
+    assertThrows(ValidateSignatureException.class, () -> dbManager.pushTransaction(reference));
+    Assert.assertTrue(dbManager.pushTransaction(full));
+  }
+
+  @Test
+  public void pqCacheInterruptedVerificationDrainsParentReadersBeforeRetry() throws Exception {
+    PqCacheFixture f = new PqCacheFixture();
+    BlockCapsule block = f.external(f.parent, f.payment(f.signer));
+    TransactionCapsule reader = spy(block.getTransactions().get(0));
+    block.getTransactions().set(0, reader);
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicBoolean finished = new AtomicBoolean();
+    AtomicReference<Thread> caller = new AtomicReference<>();
+    doAnswer(invocation -> {
+      entered.countDown();
+      Assert.assertTrue(release.await(10, TimeUnit.SECONDS));
+      Object result = invocation.callRealMethod();
+      finished.set(true);
+      return result;
+    }).when(reader).validateSignature(any(AccountStore.class), any(), any(), any());
+
+    ExecutorService producer = Executors.newSingleThreadExecutor();
+    try {
+      Future<Boolean> push = producer.submit(() -> {
+        caller.set(Thread.currentThread());
+        assertThrows(LocalBlockStateException.class, () -> dbManager.pushBlock(block));
+        return finished.get() && Thread.currentThread().isInterrupted();
+      });
+      Assert.assertTrue(entered.await(10, TimeUnit.SECONDS));
+      caller.get().interrupt();
+      assertThrows(TimeoutException.class, () -> push.get(200, TimeUnit.MILLISECONDS));
+      release.countDown();
+      Assert.assertTrue(push.get(10, TimeUnit.SECONDS));
+      Assert.assertEquals(f.parent.getBlockId(), chainManager.getHeadBlockId());
+      dbManager.pushBlock(new BlockCapsule(block.getInstance()));
+      Assert.assertEquals(block.getBlockId(), chainManager.getHeadBlockId());
+    } finally {
+      release.countDown();
+      producer.shutdown();
+      if (!producer.awaitTermination(10, TimeUnit.SECONDS)) {
+        producer.shutdownNow();
+      }
     }
   }
 

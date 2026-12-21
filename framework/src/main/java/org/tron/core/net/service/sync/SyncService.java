@@ -23,6 +23,7 @@ import org.tron.common.utils.Pair;
 import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.BlockCapsule.BlockId;
 import org.tron.core.config.args.Args;
+import org.tron.core.exception.LocalBlockStateException;
 import org.tron.core.exception.P2pException;
 import org.tron.core.exception.P2pException.TypeEnum;
 import org.tron.core.net.TronNetDelegate;
@@ -370,6 +371,10 @@ public class SyncService {
       tronNetDelegate.processBlock(block, true);
       peerConnection.setBlockRcvTime(System.currentTimeMillis());
       pbftDataSyncHandler.processPBFTCommitData(block);
+    } catch (LocalBlockStateException e) {
+      logger.warn("Local state unavailable while applying sync block {}", blockId.getString(), e);
+      invalid(blockId, peerConnection);
+      return;
     } catch (Exception e) {
       if (e instanceof P2pException) {
         logger.error("Process sync block {} from {} failed, type: {}, reason: {}",

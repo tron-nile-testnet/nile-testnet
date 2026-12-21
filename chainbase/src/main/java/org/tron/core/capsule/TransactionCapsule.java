@@ -35,13 +35,16 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import lombok.Getter;
 import lombok.Setter;
+import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.ArrayUtils;
 import org.tron.common.crypto.ECKey.ECDSASignature;
@@ -49,6 +52,7 @@ import org.tron.common.crypto.Rsv;
 import org.tron.common.crypto.SignInterface;
 import org.tron.common.crypto.SignUtils;
 import org.tron.common.crypto.pqc.PQAuthSigValidator;
+import org.tron.common.crypto.pqc.PQAuthSigWire;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.es.ExecutorServiceManager;
 import org.tron.common.math.StrictMathWrapper;
@@ -60,6 +64,7 @@ import org.tron.common.utils.ReflectUtils;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.actuator.TransactionFactory;
 import org.tron.core.config.Parameter;
+import org.tron.core.db.PqSignatureContext;
 import org.tron.core.db.TransactionContext;
 import org.tron.core.db.TransactionTrace;
 import org.tron.core.exception.BadItemException;
@@ -71,10 +76,12 @@ import org.tron.core.exception.TransactionExpirationException;
 import org.tron.core.exception.ValidateSignatureException;
 import org.tron.core.store.AccountStore;
 import org.tron.core.store.DynamicPropertiesStore;
+import org.tron.core.store.PqPublicKeyStore;
 import org.tron.protos.Protocol.AccountType;
 import org.tron.protos.Protocol.Key;
 import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.PQScheme;
+import org.tron.protos.Protocol.PqPublicKeyRecord;
 import org.tron.protos.Protocol.Permission;
 import org.tron.protos.Protocol.Permission.PermissionType;
 import org.tron.protos.Protocol.Transaction;
@@ -83,6 +90,7 @@ import org.tron.protos.Protocol.Transaction.Result;
 import org.tron.protos.Protocol.Transaction.raw;
 import org.tron.protos.Protocol.Transaction.Result.contractResult;
 import org.tron.protos.contract.AccountContract.AccountCreateContract;
+import org.tron.protos.contract.AccountContract.PqPublicKeyRegisterContract;
 import org.tron.protos.contract.AssetIssueContractOuterClass.AssetIssueContract;
 import org.tron.protos.contract.AssetIssueContractOuterClass.ParticipateAssetIssueContract;
 import org.tron.protos.contract.AssetIssueContractOuterClass.TransferAssetContract;
@@ -110,6 +118,10 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
   private Transaction transaction;
   @Getter
   private volatile boolean isVerified = false;
+  private Sha256Hash verifiedParentId;
+  private Transaction verifiedTransaction;
+  private SignatureInputs verifiedInputs;
+  private boolean pendingDependency;
   @Setter
   @Getter
   private long blockNum = -1;
@@ -153,6 +165,7 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
    */
   public TransactionCapsule(byte[] data) throws BadItemException {
     try {
+      PQAuthSigWire.checkTransaction(data);
       this.transaction = Transaction.parseFrom(Message.getCodedInputStream(data));
     } catch (Exception e) {
       throw new BadItemException("Transaction proto data parse exception");
@@ -241,6 +254,12 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
   public static long checkWeight(Permission permission, List<ByteString> sigs, byte[] hash,
       List<ByteString> approveList, boolean strictEcdsaValidation)
       throws SignatureException, PermissionException, SignatureFormatException {
+    return checkWeight(permission, sigs, hash, approveList, strictEcdsaValidation, false);
+  }
+
+  public static long checkWeight(Permission permission, List<ByteString> sigs, byte[] hash,
+      List<ByteString> approveList, boolean strictEcdsaValidation, boolean requireDistinctSigners)
+      throws SignatureException, PermissionException, SignatureFormatException {
     long currentWeight = 0;
     if (sigs.size() > permission.getKeysCount()) {
       throw new PermissionException(
@@ -262,7 +281,8 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
             ByteArray.toHexString(hash) + " is signed by " + encode58Check(address)
                 + " but it is not contained of permission.");
       }
-      if (ForkController.instance().pass(Parameter.ForkBlockVersionEnum.VERSION_4_7_1)) {
+      if (requireDistinctSigners
+          || ForkController.instance().pass(Parameter.ForkBlockVersionEnum.VERSION_4_7_1)) {
         base64 = encode58Check(address);
       }
       if (addMap.containsKey(base64)) {
@@ -272,7 +292,12 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
       if (approveList != null) {
         approveList.add(ByteString.copyFrom(address)); //out put approve list.
       }
-      currentWeight += weight;
+      try {
+        currentWeight = requireDistinctSigners
+            ? StrictMathWrapper.addExact(currentWeight, weight) : currentWeight + weight;
+      } catch (ArithmeticException e) {
+        throw new PermissionException("weight overflow");
+      }
     }
     return currentWeight;
   }
@@ -475,10 +500,19 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
   public static boolean validateSignature(Transaction transaction,
       byte[] hash, AccountStore accountStore, DynamicPropertiesStore dynamicPropertiesStore)
       throws PermissionException, SignatureException, SignatureFormatException {
-    Transaction.Contract contract = transaction.getRawData().getContractList().get(0);
+    Permission permission = resolvePermission(transaction, accountStore, dynamicPropertiesStore);
+    return verifySignatureWeight(transaction, hash, permission, dynamicPropertiesStore, null);
+  }
+
+  private static Permission resolvePermission(Transaction transaction, AccountStore accountStore,
+      DynamicPropertiesStore dynamicPropertiesStore) throws PermissionException {
+    Transaction.Contract contract = transaction.getRawData().getContract(0);
     int permissionId = contract.getPermissionId();
     byte[] owner = getOwner(contract);
     AccountCapsule account = accountStore.get(owner);
+    if (isPqRegistration(contract.getType()) && account == null) {
+      throw new PermissionException("PQ registration requires an existing Owner account");
+    }
     Permission permission = null;
     if (account == null) {
       if (permissionId == 0) {
@@ -495,19 +529,21 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
       throw new PermissionException("permission isn't exit");
     }
     checkPermission(permissionId, permission, contract);
+    return permission;
+  }
 
-    // Hybrid weight: ECDSA signatures and PQ witnesses share one threshold
-    // check. The two domains derive distinct addresses (Keccak vs SHA-256
-    // tagged with 0x41), so a key entry contributes to at most one path.
+  private static boolean verifySignatureWeight(Transaction transaction, byte[] hash,
+      Permission permission, DynamicPropertiesStore properties,
+      Function<ByteString, PqPublicKeyRecord> resolvePublicKey)
+      throws PermissionException, SignatureException, SignatureFormatException {
     List<ByteString> approveList = new ArrayList<>();
     long weight = checkWeight(permission, transaction.getSignatureList(), hash, approveList,
-        dynamicPropertiesStore.allowStrictEcdsaValidation());
+        properties.allowStrictEcdsaValidation(), properties.supportPqPublicKeyRegistration());
 
     if (transaction.getPqAuthSigCount() > 0) {
       try {
         weight = StrictMathWrapper.addExact(weight,
-            validatePQSignatureGetWeight(transaction, permission, dynamicPropertiesStore,
-                approveList));
+            verifyPqWeight(transaction, permission, properties, resolvePublicKey, approveList));
       } catch (ArithmeticException e) {
         throw new PermissionException("weight overflow");
       }
@@ -699,7 +735,23 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
   public static long validatePQSignatureGetWeight(Transaction transaction, Permission permission,
       DynamicPropertiesStore dynamicPropertiesStore, List<ByteString> approveList)
       throws PermissionException, SignatureException, SignatureFormatException {
+    return validatePQSignatureGetWeight(transaction, permission, dynamicPropertiesStore, null,
+        approveList);
+  }
 
+  public static long validatePQSignatureGetWeight(Transaction transaction, Permission permission,
+      DynamicPropertiesStore dynamicPropertiesStore, PqPublicKeyStore registry,
+      List<ByteString> approveList)
+      throws PermissionException, SignatureException, SignatureFormatException {
+    Function<ByteString, PqPublicKeyRecord> lookup = registry == null
+        ? null : address -> registry.find(address.toByteArray());
+    return verifyPqWeight(transaction, permission, dynamicPropertiesStore, lookup, approveList);
+  }
+
+  private static long verifyPqWeight(Transaction transaction, Permission permission,
+      DynamicPropertiesStore dynamicPropertiesStore,
+      Function<ByteString, PqPublicKeyRecord> resolvePublicKey, List<ByteString> approveList)
+      throws PermissionException, SignatureException, SignatureFormatException {
     byte[] digest = computeRawHash(transaction).getBytes();
 
     Set<ByteString> signedAddresses = new HashSet<>(approveList);
@@ -722,24 +774,37 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
       if (!dynamicPropertiesStore.isPqSchemeAllowed(scheme)) {
         throw new PermissionException(scheme + " is not allowed");
       }
-      byte[] pk = witness.getPublicKey().toByteArray();
-      byte[] sig = witness.getSignature().toByteArray();
-      if (pk.length != PQSchemeRegistry.getPublicKeyLength(scheme)
-          || !PQSchemeRegistry.isValidSignatureLength(scheme, sig.length)) {
-        throw new SignatureFormatException("public key or signature length mismatch");
+      byte[] pk;
+      ByteString addrBs;
+      if (witness.hasSignerAddress()) {
+        if (!dynamicPropertiesStore.supportPqPublicKeyRegistration() || resolvePublicKey == null
+            || !PQAuthSigValidator.isLengthWithinBounds(witness)) {
+          throw new SignatureFormatException("Invalid or inactive PQ signer address");
+        }
+        PqPublicKeyRecord record = resolvePublicKey.apply(witness.getSignerAddress());
+        if (record == null || record.getScheme() != scheme) {
+          throw new PermissionException("No registered PQ public key for signer and scheme");
+        }
+        pk = record.getPublicKey().toByteArray();
+        addrBs = witness.getSignerAddress();
+      } else {
+        pk = witness.getPublicKey().toByteArray();
+        if (pk.length != PQSchemeRegistry.getPublicKeyLength(scheme)
+            || !PQSchemeRegistry.isValidSignatureLength(scheme, witness.getSignature().size())) {
+          throw new SignatureFormatException("public key or signature length mismatch");
+        }
+        addrBs = ByteString.copyFrom(PQSchemeRegistry.computeAddress(scheme, pk));
       }
-      byte[] derivedAddr = PQSchemeRegistry.computeAddress(scheme, pk);
-      ByteString addrBs = ByteString.copyFrom(derivedAddr);
       if (!signedAddresses.add(addrBs)) {
-        throw new PermissionException(encode58Check(derivedAddr) + " has signed twice!");
+        throw new PermissionException(encode58Check(addrBs.toByteArray()) + " has signed twice!");
       }
       Key matched = permission.getKeysList().stream()
           .filter(k -> k.getAddress().equals(addrBs))
           .findFirst()
           .orElseThrow(() -> new PermissionException(
-              "pq_auth_sig public key derives to " + encode58Check(derivedAddr)
+              "pq_auth_sig public key derives to " + encode58Check(addrBs.toByteArray())
                   + " but it is not contained of permission."));
-      if (!PQSchemeRegistry.verify(scheme, pk, digest, sig)) {
+      if (!PQSchemeRegistry.verify(scheme, pk, digest, witness.getSignature().toByteArray())) {
         throw new SignatureException("pq sig invalid");
       }
       try {
@@ -761,29 +826,213 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
    */
   public synchronized boolean validateSignature(AccountStore accountStore,
       DynamicPropertiesStore dynamicPropertiesStore) throws ValidateSignatureException {
-    if (!isVerified) {
-      //Do not support multi contracts in one transaction
-      Transaction.Contract contract = this.getInstance().getRawData().getContract(0);
-      if (contract.getType() != ContractType.ShieldedTransferContract) {
+    return validateSignature(accountStore, dynamicPropertiesStore, null, null);
+  }
+
+  // Admission reads the current session. Only a result equivalent to the parent can
+  // authorize a block, even if the transaction object itself is reused.
+  public synchronized void validatePendingSignature(AccountStore accounts,
+      DynamicPropertiesStore properties, PqPublicKeyStore registry, PqSignatureContext parent,
+      Set<ByteString> pendingRegistrations) throws ValidateSignatureException {
+    validatePqSignatureFormat(transaction, properties);
+    verifyInView(accounts, properties, registry, parent.getParentId());
+    if (verifiedInputs == null) {
+      return;
+    }
+    pendingDependency = true;
+    for (ByteString address : verifiedInputs.bindings.keySet()) {
+      if (pendingRegistrations.contains(address)) {
+        return;
+      }
+    }
+    try (PqSignatureContext.ReadScope ignored = parent.open()) {
+      pendingDependency = !verifiedInputs.permission.equals(
+          resolvePermission(transaction, accounts, properties));
+    } catch (PermissionException e) {
+      pendingDependency = true;
+    }
+  }
+
+  public synchronized boolean requiresBlockReverification() {
+    return pendingDependency;
+  }
+
+  public synchronized boolean validateSignature(AccountStore accountStore,
+      DynamicPropertiesStore dynamicPropertiesStore, PqPublicKeyStore registry,
+      Sha256Hash parentId) throws ValidateSignatureException {
+    validatePqSignatureFormat(transaction, dynamicPropertiesStore);
+    if (parentId != null && hasVerificationFor(parentId, transaction)) {
+      return true;
+    }
+    if (parentId == null && isVerified && verifiedParentId == null) {
+      return true;
+    }
+    return verifyInView(accountStore, dynamicPropertiesStore, registry, parentId);
+  }
+
+  private boolean verifyInView(AccountStore accountStore,
+      DynamicPropertiesStore dynamicPropertiesStore, PqPublicKeyStore registry,
+      Sha256Hash parentId) throws ValidateSignatureException {
+    if (transaction.getRawData().getContractCount() == 0) {
+      throw new ValidateSignatureException("miss sig or contract");
+    }
+    Transaction.Contract contract = transaction.getRawData().getContract(0);
+    SignatureInputs inputs = null;
+    if (contract.getType() != ContractType.ShieldedTransferContract
+        || !ArrayUtils.isEmpty(getOwnerAddress())) {
+      if (parentId == null) {
+        isVerified = false;
         validatePubSignature(accountStore, dynamicPropertiesStore);
-      } else {  //ShieldedTransfer
-        byte[] owner = getOwnerAddress();
-        if (!ArrayUtils.isEmpty(owner)) { //transfer from transparent address
-          validatePubSignature(accountStore, dynamicPropertiesStore);
-        } else { //transfer from shielded address
-          if (this.getTotalSignatureCount() > 0) {
-            throw new ValidateSignatureException("there should be no signatures signed by "
-                    + "transparent address when transfer from shielded address");
+      } else {
+        inputs = verifySignatureInputs(accountStore, dynamicPropertiesStore, registry);
+      }
+    } else if (getTotalSignatureCount() > 0) {
+      throw new ValidateSignatureException("there should be no signatures signed by "
+          + "transparent address when transfer from shielded address");
+    }
+    pendingDependency = false;
+    verifiedParentId = parentId;
+    verifiedTransaction = parentId == null ? null : transaction;
+    verifiedInputs = inputs;
+    isVerified = true;
+    return true;
+  }
+
+  private SignatureInputs verifySignatureInputs(AccountStore accounts,
+      DynamicPropertiesStore properties, PqPublicKeyStore registry)
+      throws ValidateSignatureException {
+    int signatureCount = getTotalSignatureCount();
+    int maxSignatures = properties.getTotalSignNum();
+    if (signatureCount == 0 || signatureCount > maxSignatures) {
+      throw new ValidateSignatureException("Invalid total signature count");
+    }
+    boolean strictEcdsa = properties.allowStrictEcdsaValidation();
+    long startNs = System.nanoTime();
+    try {
+      Permission permission = resolvePermission(transaction, accounts, properties);
+      Map<ByteString, PqPublicKeyRecord> bindings = new HashMap<>();
+      for (PQAuthSig witness : transaction.getPqAuthSigList()) {
+        if (!properties.isPqSchemeAllowed(witness.getScheme())) {
+          throw new PermissionException(witness.getScheme() + " is not allowed");
+        }
+        if (witness.hasSignerAddress()) {
+          PqPublicKeyRecord record = bindings.computeIfAbsent(witness.getSignerAddress(),
+              address -> registry.find(address.toByteArray()));
+          if (record == null || record.getScheme() != witness.getScheme()) {
+            throw new PermissionException("No registered PQ public key for signer and scheme");
           }
         }
       }
+      SignatureInputs inputs =
+          new SignatureInputs(permission, strictEcdsa, maxSignatures, bindings);
+      if (isVerified && matchesVerifiedTransaction(transaction) && inputs.equals(verifiedInputs)) {
+        return inputs;
+      }
+      if (!verifySignatureWeight(transaction, getTransactionId().getBytes(), permission, properties,
+          bindings::get)) {
+        throw new ValidateSignatureException("sig error");
+      }
+      return inputs;
+    } catch (SignatureException | PermissionException | SignatureFormatException e) {
+      setVerified(false);
+      throw new ValidateSignatureException(e.getMessage());
+    } finally {
+      logSlowSigVerify(startNs);
+    }
+  }
+
+  @Value
+  private static class SignatureInputs {
+
+    Permission permission;
+    boolean strictEcdsa;
+    int maxSignatures;
+    Map<ByteString, PqPublicKeyRecord> bindings;
+  }
+
+  private boolean matchesVerifiedTransaction(Transaction candidate) {
+    return verifiedTransaction != null
+        && verifiedTransaction.getRawData().equals(candidate.getRawData())
+        && verifiedTransaction.getSignatureList().equals(candidate.getSignatureList())
+        && verifiedTransaction.getPqAuthSigList().equals(candidate.getPqAuthSigList());
+  }
+
+  public synchronized boolean hasVerificationFor(Sha256Hash parentId, Transaction candidate) {
+    return isVerified && !pendingDependency && parentId.equals(verifiedParentId)
+        && matchesVerifiedTransaction(candidate);
+  }
+
+  public synchronized void reuseVerification(TransactionCapsule verified, Sha256Hash parentId) {
+    if (verified.hasVerificationFor(parentId, transaction)) {
+      pendingDependency = false;
+      verifiedParentId = parentId;
+      verifiedTransaction = transaction;
+      verifiedInputs = null;
       isVerified = true;
     }
-    return true;
+  }
+
+  public static void validatePqSignatureFormat(Transaction transaction,
+      DynamicPropertiesStore properties) throws ValidateSignatureException {
+    Transaction.Contract contract = transaction.getRawData().getContractCount() == 0
+        ? null : transaction.getRawData().getContract(0);
+    boolean registration = contract != null && isPqRegistration(contract.getType());
+    if (!registration && transaction.getPqAuthSigCount() == 0) {
+      return;
+    }
+    boolean active = properties.supportPqPublicKeyRegistration();
+    for (PQAuthSig signature : transaction.getPqAuthSigList()) {
+      if ((active && !PQAuthSigValidator.isLengthWithinBounds(signature))
+          || (signature.hasSignerAddress() && !active)) {
+        throw new ValidateSignatureException("Invalid or inactive PQ signature format");
+      }
+    }
+    if (!registration) {
+      return;
+    }
+    if (!active || contract.getPermissionId() != 0) {
+      throw new ValidateSignatureException(
+          "PQ registration requires activation and Owner permission");
+    }
+    try {
+      Any parameter = contract.getParameter();
+      PqPublicKeyRegisterContract request = parameter.unpack(PqPublicKeyRegisterContract.class);
+      if (request.getOwnerAddress().equals(request.getSignerAddress())
+          && !isSelfRegistrationSignature(transaction, request)) {
+        throw new ValidateSignatureException(
+            "PQ self-registration requires a full-key self signature");
+      }
+      if (!Any.pack(request).equals(parameter)
+          || request.getUnknownFields().getSerializedSize() != 0) {
+        throw new ValidateSignatureException("Non-canonical PQ registration contract");
+      }
+    } catch (InvalidProtocolBufferException e) {
+      throw new ValidateSignatureException("Invalid PQ registration contract");
+    }
+  }
+
+  private static boolean isPqRegistration(ContractType type) {
+    return type == ContractType.PqPublicKeyRegisterContract;
+  }
+
+  private static boolean isSelfRegistrationSignature(Transaction transaction,
+      PqPublicKeyRegisterContract request) {
+    if (transaction.getSignatureCount() != 0 || transaction.getPqAuthSigCount() != 1) {
+      return false;
+    }
+    PQAuthSig signature = transaction.getPqAuthSig(0);
+    return signature.hasPublicKey() && signature.getScheme() == request.getScheme()
+        && signature.getPublicKey().equals(request.getPublicKey());
   }
 
   public synchronized void setVerified(boolean verified) {
     isVerified = verified;
+    if (!verified) {
+      pendingDependency = false;
+      verifiedParentId = null;
+      verifiedTransaction = null;
+      verifiedInputs = null;
+    }
   }
 
   public Sha256Hash getTransactionId() {

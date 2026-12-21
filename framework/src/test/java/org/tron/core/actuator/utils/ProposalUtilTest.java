@@ -1043,12 +1043,34 @@ public class ProposalUtilTest extends BaseTest {
   public void blockVersionCheck() {
     Assert.assertEquals(39, ForkBlockVersionEnum.VERSION_4_8_2_4.getValue());
     Assert.assertEquals(40, ForkBlockVersionEnum.VERSION_4_8_3.getValue());
-    Assert.assertEquals(41, Parameter.ChainConstant.BLOCK_VERSION);
+    Assert.assertEquals(41, ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
+    Assert.assertEquals(42, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(Parameter.ChainConstant.BLOCK_VERSION,
-        ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
+        ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue());
     Assert.assertEquals(80, ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getHardForkRate());
     Assert.assertEquals(1000L, ProposalType.ALLOW_FN_DSA_512.getCode());
     Assert.assertEquals(1001L, ProposalType.ALLOW_ML_DSA_44.getCode());
+  }
+
+  @Test
+  public void validatesPqRegistrationFeeAgainstForkAndBounds() throws Exception {
+    int version = dynamicPropertiesStore.getLatestVersion();
+    long key = ProposalType.PQ_PUBLIC_KEY_REGISTRATION_FEE.getCode();
+    try {
+      assertEquals(1003L, key);
+      dynamicPropertiesStore.saveLatestVersion(41);
+      assertThrows(ContractValidateException.class,
+          () -> ProposalUtil.validator(dynamicPropertiesStore, forkUtils, key, 1L));
+      dynamicPropertiesStore.saveLatestVersion(42);
+      assertThrows(ContractValidateException.class,
+          () -> ProposalUtil.validator(dynamicPropertiesStore, forkUtils, key, 0L));
+      assertThrows(ContractValidateException.class,
+          () -> ProposalUtil.validator(dynamicPropertiesStore, forkUtils, key, 100_000_001L));
+      ProposalUtil.validator(dynamicPropertiesStore, forkUtils, key, 1L);
+      ProposalUtil.validator(dynamicPropertiesStore, forkUtils, key, 100_000_000L);
+    } finally {
+      dynamicPropertiesStore.saveLatestVersion(version);
+    }
   }
 
   @Test

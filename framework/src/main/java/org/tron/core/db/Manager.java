@@ -12,6 +12,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.Lists;
 import com.google.common.primitives.Longs;
+import com.google.common.util.concurrent.Uninterruptibles;
 import com.google.protobuf.ByteString;
 import io.prometheus.client.Histogram;
 import java.time.ZoneOffset;
@@ -33,8 +34,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -43,6 +42,7 @@ import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.annotation.PostConstruct;
 import lombok.Getter;
@@ -132,6 +132,7 @@ import org.tron.core.exception.ContractValidateException;
 import org.tron.core.exception.DupTransactionException;
 import org.tron.core.exception.EventBloomException;
 import org.tron.core.exception.ItemNotFoundException;
+import org.tron.core.exception.LocalBlockStateException;
 import org.tron.core.exception.NonCommonBlockException;
 import org.tron.core.exception.ReceiptCheckErrException;
 import org.tron.core.exception.TaposException;
@@ -166,6 +167,7 @@ import org.tron.core.store.ExchangeStore;
 import org.tron.core.store.ExchangeV2Store;
 import org.tron.core.store.IncrementalMerkleTreeStore;
 import org.tron.core.store.NullifierStore;
+import org.tron.core.store.PqPublicKeyStore.ReadException;
 import org.tron.core.store.ProposalStore;
 import org.tron.core.store.StorageRowStore;
 import org.tron.core.store.StoreFactory;
@@ -215,6 +217,7 @@ public class Manager {
   @Getter
   @Autowired
   private RevokingDatabase revokingStore;
+  private final Set<ByteString> pendingRegistrations = new HashSet<>();
   @Getter
   private SessionOptional session = SessionOptional.instance();
   @Getter
@@ -923,10 +926,9 @@ public class Manager {
     Metrics.gaugeInc(MetricKeys.Gauge.MANAGER_QUEUE, 1,
         MetricLabels.Gauge.QUEUE_QUEUED);
     try {
-      if (!trx.validateSignature(chainBaseManager.getAccountStore(),
-          chainBaseManager.getDynamicPropertiesStore())) {
-        throw new ValidateSignatureException(String.format("trans sig validate failed, id: %s",
-            trx.getTransactionId()));
+      // Keep legacy mempool verification outside the chain lock.
+      if (!getDynamicPropertiesStore().supportPqPublicKeyRegistration()) {
+        validateTransactionSignature(trx, null);
       }
 
       synchronized (transactionLock) {
@@ -939,7 +941,7 @@ public class Manager {
             }
           } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            logger.debug("The wait has been interrupted.");
+            throw new IllegalStateException("Interrupted while waiting to admit transaction", e);
           }
         }
         synchronized (this) {
@@ -963,16 +965,24 @@ public class Manager {
             return false;
           }
           if (!session.valid()) {
+            pendingRegistrations.clear();
             session.setValue(revokingStore.buildSession());
           }
 
           try (ISession tmpSession = revokingStore.buildSession()) {
-            processTransaction(trx, null);
+            PqSignatureContext signatureContext = signatureContext(2);
+            processTransaction(trx, null, signatureContext);
             trx.setTrxTrace(null);
             pendingTransactions.add(trx);
             Metrics.gaugeInc(MetricKeys.Gauge.MANAGER_QUEUE, 1,
                     MetricLabels.Gauge.QUEUE_PENDING);
             tmpSession.merge();
+            if (signatureContext != null) {
+              ByteString target = PqBlockSigners.target(trx.getInstance());
+              if (target != null) {
+                pendingRegistrations.add(target);
+              }
+            }
           }
           if (isShieldedTransaction(trx.getInstance())) {
             shieldedTransInPendingCounts.incrementAndGet();
@@ -1071,7 +1081,7 @@ public class Manager {
   /**
    * when switch fork need erase blocks on fork branch.
    */
-  public void eraseBlock() {
+  public synchronized void eraseBlock() {
     session.reset();
     try {
       BlockCapsule oldHeadBlock = chainBaseManager.getBlockById(
@@ -1112,7 +1122,11 @@ public class Manager {
       TooBigTransactionException, DupTransactionException, TaposException,
       ValidateScheduleException, ReceiptCheckErrException, VMIllegalException,
       TooBigTransactionResultException, ZksnarkException, BadBlockException, EventBloomException {
-    processBlock(block, txs);
+    try {
+      processBlock(block, txs);
+    } catch (ReadException e) {
+      throw new LocalBlockStateException("Could not read PQ registry while applying block", e);
+    }
     chainBaseManager.getBlockStore().put(block.getBlockId().getBytes(), block);
     chainBaseManager.getBlockIndexStore().put(block.getBlockId());
     if (block.getTransactions().size() != 0) {
@@ -1227,30 +1241,38 @@ public class Manager {
           logger.warn("Failed to switch fork at block {}, restoring previous chain.",
               item.getId().getString(), switchException);
 
-          first.stream()
-              .filter(block -> !block.isProcessed())
-              .forEach(block -> khaosDb.removeBlk(block.getId()));
+          // Restore the previous head before honoring the interrupted verification.
+          boolean interrupted = Thread.interrupted();
+          try {
+            first.stream()
+                .filter(block -> !block.isProcessed())
+                .forEach(block -> khaosDb.removeBlk(block.getId()));
 
-          while (!getDynamicPropertiesStore()
-              .getLatestBlockHeaderHash()
-              .equals(parentHash)) {
-            eraseBlock();
-          }
+            while (!getDynamicPropertiesStore()
+                .getLatestBlockHeaderHash()
+                .equals(parentHash)) {
+              eraseBlock();
+            }
 
-          khaosDb.setHead(khaosDb.getMiniStore().getByHash(parentHash));
+            khaosDb.setHead(khaosDb.getMiniStore().getByHash(parentHash));
 
-          List<KhaosBlock> second = new ArrayList<>(binaryTree.getValue());
-          Collections.reverse(second);
-          for (KhaosBlock khaosBlock : second) {
-            try (ISession tmpSession = revokingStore.buildSession()) {
-              applyBlock(khaosBlock.getBlk().setSwitch(true));
-              tmpSession.commit();
-              khaosDb.setHead(khaosBlock);
-            } catch (Exception restoreException) {
-              restoreException.addSuppressed(switchException);
-              logger.error("Failed to restore previous chain at block {}.",
-                  khaosBlock.getId().getString(), restoreException);
-              throw restoreException;
+            List<KhaosBlock> second = new ArrayList<>(binaryTree.getValue());
+            Collections.reverse(second);
+            for (KhaosBlock khaosBlock : second) {
+              try (ISession tmpSession = revokingStore.buildSession()) {
+                applyBlock(khaosBlock.getBlk().setSwitch(true));
+                tmpSession.commit();
+                khaosDb.setHead(khaosBlock);
+              } catch (Exception restoreException) {
+                restoreException.addSuppressed(switchException);
+                logger.error("Failed to restore previous chain at block {}.",
+                    khaosBlock.getId().getString(), restoreException);
+                throw restoreException;
+              }
+            }
+          } finally {
+            if (interrupted) {
+              Thread.currentThread().interrupt();
             }
           }
           throw switchException;
@@ -1294,7 +1316,12 @@ public class Manager {
 
   public List<TransactionCapsule> getVerifyTxs(BlockCapsule block) {
 
-    if (pendingTransactions.size() == 0) {
+    if (pendingTransactions.isEmpty()) {
+      for (TransactionCapsule tx : block.getTransactions()) {
+        if (tx.requiresBlockReverification()) {
+          tx.setVerified(false);
+        }
+      }
       return block.getTransactions();
     }
 
@@ -1312,11 +1339,25 @@ public class Manager {
       }
     });
 
+    boolean pqRegistrationActive = getDynamicPropertiesStore().supportPqPublicKeyRegistration();
     block.getTransactions().forEach(capsule -> {
       String address = Hex.toHexString(capsule.getOwnerAddress());
       String txId = Hex.toHexString(capsule.getTransactionId().getBytes());
       TransactionCapsule pendingTx = txMap.get(txId);
-      if (multiAddresses.contains(address) || pendingTx == null || !pendingTx.isVerified()
+      if (pqRegistrationActive) {
+        if (capsule.requiresBlockReverification()
+            || (pendingTx != null && pendingTx.requiresBlockReverification())) {
+          capsule.setVerified(false);
+          txs.add(capsule);
+          return;
+        }
+        if (pendingTx != null) {
+          capsule.reuseVerification(pendingTx, block.getParentHash());
+        }
+        if (!capsule.hasVerificationFor(block.getParentHash(), capsule.getInstance())) {
+          txs.add(capsule);
+        }
+      } else if (multiAddresses.contains(address) || pendingTx == null || !pendingTx.isVerified()
           || !isSameSig(capsule, pendingTx)) {
         txs.add(capsule);
       } else {
@@ -1419,7 +1460,13 @@ public class Manager {
                   chainBaseManager.getDynamicPropertiesStore().getLatestBlockHeaderTimestamp(),
                   khaosDb.getHeadId(), khaosDb.getMiniStore().size());
               synchronized (forkLock) {
-                switchFork(newBlock);
+                try {
+                  switchFork(newBlock);
+                } finally {
+                  // Include admission work that started while the branch was being applied.
+                  // The chain lock still excludes publishing its result to pending.
+                  invalidateTransactionVerificationCache();
+                }
               }
               onBlockApplied(block);
               logger.info(SAVE_BLOCK, newBlock);
@@ -1585,6 +1632,15 @@ public class Manager {
       AccountResourceInsufficientException, TransactionExpirationException,
       TooBigTransactionException, TooBigTransactionResultException,
       DupTransactionException, TaposException, ReceiptCheckErrException, VMIllegalException {
+    return processTransaction(trxCap, blockCap, null);
+  }
+
+  private TransactionInfo processTransaction(TransactionCapsule trxCap, BlockCapsule blockCap,
+      PqSignatureContext signatureContext)
+      throws ValidateSignatureException, ContractValidateException, ContractExeException,
+      AccountResourceInsufficientException, TransactionExpirationException,
+      TooBigTransactionException, TooBigTransactionResultException,
+      DupTransactionException, TaposException, ReceiptCheckErrException, VMIllegalException {
     if (trxCap == null) {
       return null;
     }
@@ -1613,10 +1669,11 @@ public class Manager {
 
     validateDup(trxCap);
 
-    if (!trxCap.validateSignature(chainBaseManager.getAccountStore(),
-        chainBaseManager.getDynamicPropertiesStore())) {
-      throw new ValidateSignatureException(
-          String.format(" %s transaction signature validate failed", txId));
+    if (blockCap == null && signatureContext != null) {
+      trxCap.validatePendingSignature(getAccountStore(), getDynamicPropertiesStore(),
+          chainBaseManager.getPqPublicKeyStore(), signatureContext, pendingRegistrations);
+    } else {
+      validateTransactionSignature(trxCap, signatureContext);
     }
 
     if (!trxCap.isInBlock()) {
@@ -1702,7 +1759,36 @@ public class Manager {
   /**
    * Generate a block.
    */
-  public BlockCapsule generateBlock(Miner miner, long blockTime, long timeout) {
+  private PqSignatureContext signatureContext(int layersToSkip) {
+    if (!getDynamicPropertiesStore().supportPqPublicKeyRegistration()) {
+      return null;
+    }
+    PqSignatureContext context = new PqSignatureContext(chainBaseManager, layersToSkip);
+    return context.isActive() ? context : null;
+  }
+
+  public synchronized <T> T withHeadSignatureState(Supplier<T> query) {
+    PqSignatureContext context = new PqSignatureContext(chainBaseManager, session.valid() ? 1 : 0);
+    try (PqSignatureContext.ReadScope ignored = context.open()) {
+      return query.get();
+    }
+  }
+
+  private void validateTransactionSignature(TransactionCapsule trx, PqSignatureContext context)
+      throws ValidateSignatureException {
+    if (context == null) {
+      trx.validateSignature(getAccountStore(), getDynamicPropertiesStore());
+      return;
+    }
+    try (PqSignatureContext.ReadScope ignored = context.open()) {
+      trx.validateSignature(getAccountStore(), getDynamicPropertiesStore(),
+          chainBaseManager.getPqPublicKeyStore(), context.getParentId());
+    } catch (RuntimeException e) {
+      throw new LocalBlockStateException("Could not read the transaction authorization state", e);
+    }
+  }
+
+  public synchronized BlockCapsule generateBlock(Miner miner, long blockTime, long timeout) {
     ByteString witnessAddress = miner.getEffectiveWitnessAddress();
     String address =  StringUtil.encode58Check(witnessAddress.toByteArray());
     final Histogram.Timer timer = Metrics.histogramStartTimer(
@@ -1727,6 +1813,16 @@ public class Manager {
         blockTime, witnessAddress);
     blockCapsule.generatedByMyself = true;
     session.reset();
+    PqSignatureContext signatureContext;
+    try {
+      signatureContext = signatureContext(0);
+    } catch (RuntimeException e) {
+      retryBlockCandidates(Collections.emptyList());
+      logger.warn("Could not read parent state while generating block {}",
+          blockCapsule.getNum(), e);
+      Metrics.histogramObserve(timer);
+      return null;
+    }
     session.setValue(revokingStore.buildSession());
 
     accountStateCallBack.preExecute(blockCapsule);
@@ -1737,6 +1833,7 @@ public class Manager {
           .get(witnessAddress.toByteArray());
       if (!Arrays.equals(privateKeyAddress, witnessAccount.getWitnessPermissionAddress())) {
         logger.warn("Witness permission is wrong.");
+        session.reset();
         return null;
       }
     }
@@ -1756,10 +1853,23 @@ public class Manager {
     }
     boolean isSort = Args.getInstance().isOpenTransactionSort();
     int[] logSize = new int[] {pendingTransactions.size(), rePushTransactions.size(), 0, 0};
-    while (pendingTransactions.size() > 0 || rePushTransactions.size() > 0) {
+    PqBlockSigners blockSigners = new PqBlockSigners();
+    Set<ByteString> targets = new HashSet<>();
+    LinkedList<TransactionCapsule> deferred = new LinkedList<>();
+    List<TransactionCapsule> retry = new ArrayList<>();
+    if (signatureContext != null) {
+      pendingTransactions.forEach(tx -> targets.add(PqBlockSigners.target(tx.getInstance())));
+      rePushTransactions.forEach(tx -> targets.add(PqBlockSigners.target(tx.getInstance())));
+      targets.remove(null);
+    }
+    while (!pendingTransactions.isEmpty() || !rePushTransactions.isEmpty() || !deferred.isEmpty()) {
       boolean fromPending = false;
       TransactionCapsule trx;
-      if (pendingTransactions.size() > 0) {
+      boolean reconsider = !deferred.isEmpty() && pendingTransactions.isEmpty()
+          && rePushTransactions.isEmpty();
+      if (reconsider) {
+        trx = deferred.removeFirst();
+      } else if (!pendingTransactions.isEmpty()) {
         trx = pendingTransactions.peek();
         if (isSort) {
           TransactionCapsule trxRepush = rePushTransactions.peek();
@@ -1792,9 +1902,31 @@ public class Manager {
         continue;
       }
       if (System.currentTimeMillis() > timeout) {
+        retry.add(trx);
         logger.warn("Processing transaction time exceeds the producing time {}.",
             System.currentTimeMillis());
         break;
+      }
+
+      ByteString target = null;
+      Set<ByteString> signers = Collections.emptySet();
+      if (!targets.isEmpty()) {
+        target = PqBlockSigners.target(trx.getInstance());
+        try {
+          signers = PqBlockSigners.signers(trx.getInstance());
+        } catch (ValidateSignatureException e) {
+          continue;
+        }
+        if (blockSigners.conflicts(target, signers)) {
+          retry.add(trx);
+          continue;
+        }
+        // Preserve registration order. Delay other uses until all registrations have
+        // succeeded or failed, before executing or charging any conflicting transaction.
+        if (!reconsider && target == null && !Collections.disjoint(targets, signers)) {
+          deferred.add(trx);
+          continue;
+        }
       }
 
       // check the block size
@@ -1820,10 +1952,8 @@ public class Manager {
       String ownerAddress = ByteArray.toHexString(owner);
       if (accountSet.contains(ownerAddress)) {
         continue;
-      } else {
-        if (isMultiSignTransaction(transaction)) {
-          accountSet.add(ownerAddress);
-        }
+      } else if (isMultiSignTransaction(transaction)) {
+        accountSet.add(ownerAddress);
       }
 
       if (isExchangeTransaction(transaction)) {
@@ -1836,10 +1966,11 @@ public class Manager {
       // apply transaction
       try (ISession tmpSession = revokingStore.buildSession()) {
         accountStateCallBack.preExeTrans();
-        processTransaction(trx, blockCapsule);
+        processTransaction(trx, blockCapsule, signatureContext);
         accountStateCallBack.exeTransFinish();
         tmpSession.merge();
         toBePacked.add(trx);
+        blockSigners.add(target, signers);
         if (isPqTransaction) {
           pqTransCounts.incrementAndGet();
         }
@@ -1849,9 +1980,33 @@ public class Manager {
         } else {
           logSize[3] += 1;
         }
+      } catch (LocalBlockStateException | ReadException e) {
+        toBePacked.add(trx);
+        accountStateCallBack.exceptionFinish();
+        toBePacked.addAll(retry);
+        toBePacked.addAll(deferred);
+        retryBlockCandidates(toBePacked);
+        logger.warn("Local state unavailable while generating block {}", blockCapsule.getNum(), e);
+        Metrics.histogramObserve(timer);
+        return null;
       } catch (Exception e) {
         logger.warn("Process trx {} failed when generating block {}, {}.", trx.getTransactionId(),
             blockCapsule.getNum(), e.getMessage());
+      }
+    }
+    retry.addAll(deferred);
+    pendingTransactions.addAll(retry);
+    Metrics.gaugeInc(MetricKeys.Gauge.MANAGER_QUEUE, retry.size(),
+        MetricLabels.Gauge.QUEUE_PENDING);
+    if (signatureContext != null) {
+      try {
+        PqBlockSigners.check(toBePacked);
+      } catch (ValidateSignatureException e) {
+        accountStateCallBack.exceptionFinish();
+        retryBlockCandidates(toBePacked);
+        logger.warn("Conflicting PQ signers in candidate block", e);
+        Metrics.histogramObserve(timer);
+        return null;
       }
     }
     blockCapsule.addAllTransactions(toBePacked);
@@ -1880,6 +2035,13 @@ public class Manager {
         capsule.getSerializedSize());
 
     return capsule;
+  }
+
+  private void retryBlockCandidates(List<TransactionCapsule> removedCandidates) {
+    try (PendingManager ignored = new PendingManager(this)) {
+      removedCandidates.forEach(trx -> trx.setInBlock(false));
+      pendingTransactions.addAll(removedCandidates);
+    }
   }
 
   private void signBlockCapsuleWithPQ(BlockCapsule blockCapsule, Miner miner) {
@@ -1983,7 +2145,21 @@ public class Manager {
       DupTransactionException, TransactionExpirationException, ValidateScheduleException,
       ReceiptCheckErrException, VMIllegalException, TooBigTransactionResultException,
       ZksnarkException, BadBlockException, EventBloomException {
-    // todo set revoking db max size.
+    // The enclosing block session is the only layer above the committed parent here.
+    PqSignatureContext signatureContext;
+    try {
+      signatureContext = signatureContext(1);
+      if (signatureContext != null
+          && !signatureContext.getParentId().equals(block.getParentHash())) {
+        throw new IllegalStateException("Parent snapshot does not match candidate block");
+      }
+    } catch (RuntimeException e) {
+      throw new LocalBlockStateException("Could not pin the candidate block's parent", e);
+    }
+
+    if (signatureContext != null) {
+      PqBlockSigners.check(block.getTransactions());
+    }
 
     // checkWitness
     if (!consensus.validBlock(block)) {
@@ -1995,12 +2171,14 @@ public class Manager {
     //reset BlockEnergyUsage
     chainBaseManager.getDynamicPropertiesStore().saveBlockEnergyUsage(0);
     //parallel check sign
-    if (!block.generatedByMyself) {
+    if (signatureContext != null || !block.generatedByMyself) {
       try {
-        preValidateTransactionSign(txs);
+        preValidateTransactionSign(txs, signatureContext);
       } catch (InterruptedException e) {
-        logger.error("Parallel check sign interrupted exception! block info: {}.", block, e);
         Thread.currentThread().interrupt();
+        throw new LocalBlockStateException("Interrupted while verifying block transactions", e);
+      } catch (RuntimeException e) {
+        throw new LocalBlockStateException("Could not verify block against its parent", e);
       }
     }
 
@@ -2021,11 +2199,11 @@ public class Manager {
               transactionCapsule.getTransactionId(), transactionCapsule.getContractCount()));
         }
         transactionCapsule.setBlockNum(num);
-        if (block.generatedByMyself) {
+        if (block.generatedByMyself && signatureContext == null) {
           transactionCapsule.setVerified(true);
         }
         accountStateCallBack.preExeTrans();
-        TransactionInfo result = processTransaction(transactionCapsule, block);
+        TransactionInfo result = processTransaction(transactionCapsule, block, signatureContext);
         accountStateCallBack.exeTransFinish();
         if (Objects.nonNull(result)) {
           results.add(result);
@@ -2250,34 +2428,47 @@ public class Manager {
         && pqTransInPendingCounts.get() >= pqTransInPendingMaxCounts;
   }
 
-  private void preValidateTransactionSign(List<TransactionCapsule> txs)
+  private void preValidateTransactionSign(List<TransactionCapsule> txs,
+      PqSignatureContext signatureContext)
       throws InterruptedException, ValidateSignatureException {
     int transSize = txs.size();
     if (transSize <= 0) {
       return;
     }
+    if (Thread.interrupted()) {
+      throw new InterruptedException();
+    }
     Histogram.Timer requestTimer = Metrics.histogramStartTimer(
         MetricKeys.Histogram.VERIFY_SIGN_LATENCY, MetricLabels.TRX);
+    List<Future<Void>> futures = new ArrayList<>(transSize);
     try {
       validateTransactionSignatureLengths(txs);
-      CountDownLatch countDownLatch = new CountDownLatch(transSize);
-      List<Future<Boolean>> futures = new ArrayList<>(transSize);
-
       for (TransactionCapsule transaction : txs) {
-        Future<Boolean> future = validateSignService
-            .submit(new ValidateSignTask(transaction, countDownLatch, chainBaseManager));
-        futures.add(future);
+        futures.add(validateSignService.submit(() -> {
+          validateTransactionSignature(transaction, signatureContext);
+          return null;
+        }));
       }
-      countDownLatch.await();
-
-      for (Future<Boolean> future : futures) {
+      for (Future<Void> future : futures) {
         try {
           future.get();
         } catch (ExecutionException e) {
-          throw new ValidateSignatureException(e.getCause().getMessage());
+          if (e.getCause() instanceof ValidateSignatureException) {
+            throw (ValidateSignatureException) e.getCause();
+          }
+          throw new IllegalStateException("Could not verify transaction against parent",
+              e.getCause());
         }
       }
     } finally {
+      // Keep the fixed parent readable until every submitted task has left its read scope.
+      for (Future<Void> future : futures) {
+        try {
+          Uninterruptibles.getUninterruptibly(future);
+        } catch (ExecutionException ignored) {
+          // The primary exception from verification, submission or interruption is preserved.
+        }
+      }
       Metrics.histogramObserve(requestTimer);
     }
   }
@@ -2829,29 +3020,4 @@ public class Manager {
     session.reset();
   }
 
-  private static class ValidateSignTask implements Callable<Boolean> {
-
-    private TransactionCapsule trx;
-    private CountDownLatch countDownLatch;
-    private ChainBaseManager manager;
-
-    ValidateSignTask(TransactionCapsule trx, CountDownLatch countDownLatch,
-        ChainBaseManager manager) {
-      this.trx = trx;
-      this.countDownLatch = countDownLatch;
-      this.manager = manager;
-    }
-
-    @Override
-    public Boolean call() throws ValidateSignatureException {
-      try {
-        trx.validateSignature(manager.getAccountStore(), manager.getDynamicPropertiesStore());
-      } catch (ValidateSignatureException e) {
-        throw e;
-      } finally {
-        countDownLatch.countDown();
-      }
-      return true;
-    }
-  }
 }

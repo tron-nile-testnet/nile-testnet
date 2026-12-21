@@ -21,9 +21,9 @@ import static org.tron.core.exception.BadBlockException.TypeEnum.CALC_MERKLE_ROO
 import com.google.common.primitives.Longs;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.CodedInputStream;
-import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.UnknownFieldSet;
 import java.security.SignatureException;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -36,6 +36,7 @@ import org.tron.common.bloom.Bloom;
 import org.tron.common.crypto.SignInterface;
 import org.tron.common.crypto.SignUtils;
 import org.tron.common.crypto.pqc.PQAuthSigValidator;
+import org.tron.common.crypto.pqc.PQAuthSigWire;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.Sha256Hash;
@@ -128,9 +129,10 @@ public class BlockCapsule implements ProtoCapsule<Block> {
 
   public BlockCapsule(byte[] data) throws BadItemException {
     try {
+      PQAuthSigWire.checkBlock(data);
       this.block = Block.parseFrom(data);
       initTxs();
-    } catch (InvalidProtocolBufferException e) {
+    } catch (IOException e) {
       throw new BadItemException("Block proto data parse exception");
     }
   }

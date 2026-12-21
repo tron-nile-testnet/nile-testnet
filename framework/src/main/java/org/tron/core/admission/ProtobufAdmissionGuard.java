@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import org.tron.core.actuator.TransactionFactory;
 import org.tron.core.admission.ProtobufAdmissionException.Reason;
+import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.Transaction;
 import org.tron.protos.Protocol.Transaction.Contract.ContractType;
 import org.tron.protos.contract.ShieldContract.ShieldedTransferContract;
@@ -35,6 +36,7 @@ public final class ProtobufAdmissionGuard {
 
   static final int MAX_DEPTH = 32;
 
+  private static final Descriptor PQ_AUTH_SIG = PQAuthSig.getDescriptor();
   private static final Descriptor TRANSACTION = Transaction.getDescriptor();
   private static final Descriptor CONTRACT = Transaction.Contract.getDescriptor();
   private static final Descriptor ANY = Any.getDescriptor();
@@ -96,9 +98,20 @@ public final class ProtobufAdmissionGuard {
     if (depth > MAX_DEPTH) {
       throw new ProtobufAdmissionException(Reason.TOO_DEEP, "depth " + depth);
     }
+    boolean publicKey = false;
+    boolean signerAddress = false;
     int tag;
     while ((tag = in.readTag()) != 0) {
       budget.consume();
+      if (descriptor == PQ_AUTH_SIG) {
+        int field = WireFormat.getTagFieldNumber(tag);
+        publicKey |= field == PQAuthSig.PUBLIC_KEY_FIELD_NUMBER;
+        signerAddress |= field == PQAuthSig.SIGNER_ADDRESS_FIELD_NUMBER;
+        if ((publicKey && signerAddress) || (field == PQAuthSig.SIGNER_ADDRESS_FIELD_NUMBER
+            && WireFormat.getTagWireType(tag) != WireFormat.WIRETYPE_LENGTH_DELIMITED)) {
+          throw new ProtobufAdmissionException(Reason.MALFORMED, "Invalid PQ key source");
+        }
+      }
       if (isGroup(tag)) {
         throw new ProtobufAdmissionException(Reason.MALFORMED, "group");
       }

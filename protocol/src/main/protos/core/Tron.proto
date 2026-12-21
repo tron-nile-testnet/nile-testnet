@@ -173,6 +173,9 @@ message Account {
 
   bool asset_optimized = 60;
 
+  // Query response only. The binding is stored separately from account state.
+  PqPublicKeyRecord pq_public_key = 61;
+
   // this account create time
   int64 create_time = 0x09;
   // this last operation time, including transfer, voting and so on. //FIXME fix grammar
@@ -255,13 +258,19 @@ message Key {
 }
 
 // Per-signer post-quantum authentication witness for a transaction or block.
-// The signing public key is carried in-band; node verifies binding via
-//   derived_addr = 0x41 ‖ deriveHash(scheme, public_key)[12..32]
-// and matches against Permission.keys[].address.
+// Transactions may reference a public key registered in their parent state.
 message PQAuthSig {
-  PQScheme scheme     = 1;
-  bytes    public_key = 2;
-  bytes    signature  = 3;
+  PQScheme scheme = 1;
+  oneof key_source {
+    bytes public_key = 2;
+    bytes signer_address = 4;
+  }
+  bytes signature = 3;
+}
+
+message PqPublicKeyRecord {
+  PQScheme scheme = 1;
+  bytes public_key = 2;
 }
 
 message DelegatedResource {
@@ -396,6 +405,7 @@ message Transaction {
       DelegateResourceContract = 57;
       UnDelegateResourceContract = 58;
       CancelAllUnfreezeV2Contract = 59;
+      PqPublicKeyRegisterContract = 60;
     }
     ContractType type = 1;
     google.protobuf.Any parameter = 2;

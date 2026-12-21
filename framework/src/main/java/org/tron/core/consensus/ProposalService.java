@@ -416,6 +416,10 @@ public class ProposalService extends ProposalUtil {
               .saveAllowHardenExchangeCalculation(entry.getValue());
           break;
         }
+        case PQ_PUBLIC_KEY_REGISTRATION_FEE: {
+          manager.getDynamicPropertiesStore().savePqPublicKeyRegistrationFee(entry.getValue());
+          break;
+        }
         case ALLOW_FN_DSA_512: {
           manager.getDynamicPropertiesStore().saveAllowFnDsa512(entry.getValue());
           break;

@@ -13,6 +13,7 @@ import io.grpc.ManagedChannelBuilder;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +27,9 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.junit.rules.Timeout;
 import org.junit.runners.MethodSorters;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.tron.api.DatabaseGrpc;
 import org.tron.api.DatabaseGrpc.DatabaseBlockingStub;
 import org.tron.api.GrpcAPI.BlockLimit;
@@ -59,24 +63,33 @@ import org.tron.api.WalletSolidityGrpc.WalletSolidityBlockingStub;
 import org.tron.common.ClassLevelAppContextFixture;
 import org.tron.common.TestConstants;
 import org.tron.common.application.TronApplicationContext;
+import org.tron.common.crypto.pqc.MLDSA44;
 import org.tron.common.es.ExecutorServiceManager;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.PublicMethod;
 import org.tron.common.utils.Sha256Hash;
+import org.tron.common.utils.StringUtil;
 import org.tron.common.utils.TimeoutInterceptor;
 import org.tron.core.Constant;
 import org.tron.core.Wallet;
 import org.tron.core.capsule.AccountCapsule;
 import org.tron.core.capsule.BlockCapsule;
+import org.tron.core.capsule.PqPublicKeyCapsule;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.config.args.Args;
 import org.tron.core.db.Manager;
+import org.tron.core.db2.ISession;
+import org.tron.core.services.http.servlets.GetAccountByIdServlet;
+import org.tron.core.services.http.servlets.GetAccountServlet;
+import org.tron.core.store.PqPublicKeyStore;
+import org.tron.json.JSONObject;
 import org.tron.protos.Protocol;
 import org.tron.protos.Protocol.Account;
 import org.tron.protos.Protocol.Block;
 import org.tron.protos.Protocol.BlockHeader.raw;
 import org.tron.protos.Protocol.MarketOrderPair;
 import org.tron.protos.Protocol.PQScheme;
+import org.tron.protos.Protocol.PqPublicKeyRecord;
 import org.tron.protos.Protocol.Transaction;
 import org.tron.protos.contract.AccountContract.AccountCreateContract;
 import org.tron.protos.contract.AccountContract.AccountPermissionUpdateContract;
@@ -256,6 +269,81 @@ public class RpcApiServicesTest {
     assertNotNull(blockingStubFull.getAccount(account));
     assertNotNull(blockingStubSolidity.getAccount(account));
     assertNotNull(blockingStubPBFT.getAccount(account));
+  }
+
+  @Test
+  public void testGetPqPublicKeyAcrossHttpAndGrpc() throws Exception {
+    Manager manager = context.getBean(Manager.class);
+    PqPublicKeyStore registry = manager.getChainBaseManager().getPqPublicKeyStore();
+    MLDSA44 signer = new MLDSA44();
+    byte[] address = signer.getAddress();
+    String hex = ByteArray.toHexString(address);
+    String base58 = StringUtil.encode58Check(address);
+    ByteString id = ByteString.copyFromUtf8("pqtestid");
+    Account stored = Account.newBuilder().setAddress(ByteString.copyFrom(address))
+        .setAccountId(id).build();
+    AccountCapsule account = new AccountCapsule(stored);
+    manager.getAccountStore().put(address, account);
+    manager.getChainBaseManager().getAccountIdIndexStore().put(account);
+    PqPublicKeyRecord record = PqPublicKeyRecord.newBuilder().setScheme(PQScheme.ML_DSA_44)
+        .setPublicKey(ByteString.copyFrom(signer.getPublicKey())).build();
+    Account query = stored.toBuilder().setPqPublicKey(record).build();
+    Assert.assertFalse(blockingStubFull.getAccount(query).hasPqPublicKey());
+    Assert.assertFalse(blockingStubFull.getAccountById(query).hasPqPublicKey());
+    Assert.assertFalse(queryPqKeyHttp("address", hex, false).containsKey("pq_public_key"));
+    synchronized (manager) {
+      try (ISession session = manager.getRevokingStore().buildSession(true)) {
+        registry.put(address, new PqPublicKeyCapsule(record));
+        session.commit();
+      }
+    }
+    try {
+      Assert.assertEquals(record, blockingStubFull.getAccount(query).getPqPublicKey());
+      Assert.assertEquals(record, blockingStubFull.getAccountById(query).getPqPublicKey());
+      Assert.assertFalse(blockingStubSolidity.getAccount(query).hasPqPublicKey());
+      Assert.assertEquals(stored, manager.getAccountStore().get(address).getInstance());
+      for (boolean visible : new boolean[]{false, true}) {
+        String encoded = visible ? base58 : hex;
+        JSONObject body = queryPqKeyHttp("address", encoded, visible);
+        Assert.assertEquals(encoded, body.getString("address"));
+        JSONObject key = body.getJSONObject("pq_public_key");
+        String accountId = visible ? id.toStringUtf8() : ByteArray.toHexString(id.toByteArray());
+        Assert.assertEquals(key, queryPqKeyHttp("account_id", accountId, visible)
+            .getJSONObject("pq_public_key"));
+        Assert.assertEquals(record.getScheme().name(), key.getString("scheme"));
+        Assert.assertEquals(ByteArray.toHexString(record.getPublicKey().toByteArray()),
+            key.getString("public_key"));
+      }
+    } finally {
+      synchronized (manager) {
+        manager.getRevokingStore().fastPop();
+      }
+    }
+    Assert.assertFalse(blockingStubFull.getAccount(query).hasPqPublicKey());
+    try {
+      registry.getRevokingDB().put(address, new byte[]{0});
+      assertThrows(StatusRuntimeException.class, () -> blockingStubFull.getAccount(query));
+    } finally {
+      registry.delete(address);
+      manager.getAccountStore().delete(address);
+      manager.getChainBaseManager().getAccountIdIndexStore().delete(id.toByteArray());
+    }
+  }
+
+  private JSONObject queryPqKeyHttp(String field, String value, boolean visible)
+      throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setMethod("POST");
+    request.setContentType("application/json");
+    JSONObject body = new JSONObject();
+    body.put(field, value);
+    body.put("visible", visible);
+    request.setContent(body.toJSONString().getBytes(StandardCharsets.UTF_8));
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    Object servlet = field.equals("address") ? context.getBean(GetAccountServlet.class)
+        : context.getBean(GetAccountByIdServlet.class);
+    ReflectionTestUtils.invokeMethod(servlet, "doPost", request, response);
+    return JSONObject.parseObject(response.getContentAsString());
   }
 
   @Test

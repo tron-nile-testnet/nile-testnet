@@ -9,6 +9,10 @@ public class HttpSelfFormatFieldName {
   private static Map<String, Integer> NameFieldNameMap = new HashMap<>();
 
   static {
+    AddressFieldNameMap.put("protocol.PQAuthSig.signer_address", 1);
+    AddressFieldNameMap.put("protocol.PqPublicKeyRegisterContract.owner_address", 1);
+    AddressFieldNameMap.put("protocol.PqPublicKeyRegisterContract.signer_address", 1);
+
     //***** api.proto *****
     //DelegatedResourceMessage
     AddressFieldNameMap.put("protocol.DelegatedResourceMessage.fromAddress", 1);

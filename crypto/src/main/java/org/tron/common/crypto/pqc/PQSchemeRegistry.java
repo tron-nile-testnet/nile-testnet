@@ -318,6 +318,36 @@ public final class PQSchemeRegistry {
     return require(scheme).publicKeyRecoverable;
   }
 
+  static boolean meetsRegistrationMinimum(int rawKeyLength) {
+    return rawKeyLength >= 100;
+  }
+
+  public static boolean isRegistrablePublicKey(PQScheme scheme, byte[] publicKey) {
+    return meetsRegistrationMinimum(publicKey.length) && isCanonicalPublicKey(scheme, publicKey);
+  }
+
+  public static boolean isCanonicalPublicKey(PQScheme scheme, byte[] publicKey) {
+    if (!contains(scheme) || publicKey.length != getPublicKeyLength(scheme)) {
+      return false;
+    }
+    if (scheme == PQScheme.FN_DSA_512) {
+      // The Falcon public key packs 512 coefficients modulo 12289 in 14 bits each.
+      for (int i = 0; i < publicKey.length; i += 7) {
+        int first = (publicKey[i] & 0xff) << 6 | (publicKey[i + 1] & 0xff) >>> 2;
+        int second = (publicKey[i + 1] & 3) << 12
+            | (publicKey[i + 2] & 0xff) << 4 | (publicKey[i + 3] & 0xff) >>> 4;
+        int third = (publicKey[i + 3] & 15) << 10
+            | (publicKey[i + 4] & 0xff) << 2 | (publicKey[i + 5] & 0xff) >>> 6;
+        int fourth = (publicKey[i + 5] & 63) << 8 | (publicKey[i + 6] & 0xff);
+        if (first >= 12289 || second >= 12289 || third >= 12289 || fourth >= 12289) {
+          return false;
+        }
+      }
+    }
+    // ML-DSA-44's rho and its packed 10-bit t1 coefficients use all bit patterns.
+    return true;
+  }
+
   /**
    * Scheme-dispatched fingerprint hash of a PQ public key. Returns the full
    * digest; callers truncate to 20 bytes when deriving the address suffix.

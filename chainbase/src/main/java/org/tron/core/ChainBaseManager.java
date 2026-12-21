@@ -59,6 +59,7 @@ import org.tron.core.store.MarketOrderStore;
 import org.tron.core.store.MarketPairPriceToOrderStore;
 import org.tron.core.store.MarketPairToPriceStore;
 import org.tron.core.store.NullifierStore;
+import org.tron.core.store.PqPublicKeyStore;
 import org.tron.core.store.ProposalStore;
 import org.tron.core.store.SectionBloomStore;
 import org.tron.core.store.StorageRowStore;
@@ -81,6 +82,9 @@ public class ChainBaseManager {
   @Autowired
   @Getter
   private AccountStore accountStore;
+  @Autowired
+  @Getter
+  private PqPublicKeyStore pqPublicKeyStore;
   @Autowired
   @Getter
   private AccountAssetStore accountAssetStore;

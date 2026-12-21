@@ -29,7 +29,6 @@ import org.tron.common.utils.Commons;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.protos.Protocol.Block;
-import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.PQScheme;
 import org.tron.protos.Protocol.Transaction;
 import org.tron.protos.Protocol.Transaction.Contract.ContractType;
@@ -297,10 +296,7 @@ public class PQTxSender {
       byte[] txId = sha256(tx.getRawData().toByteArray());
       byte[] sig = userKp.sign(txId);
       Transaction signedTx = tx.toBuilder()
-          .addPqAuthSig(PQAuthSig.newBuilder()
-              .setScheme(scheme)
-              .setPublicKey(ByteString.copyFrom(userKp.getPublicKey()))
-              .setSignature(ByteString.copyFrom(sig)))
+          .addPqAuthSig(PQClient.witness(timedStub, userKp, scheme, sig))
           .build();
 
       Return result = timedStub.broadcastTransaction(signedTx);
@@ -334,10 +330,7 @@ public class PQTxSender {
       byte[] txId = sha256(tx.getRawData().toByteArray());
       byte[] sig = userKp.sign(txId);
       Transaction signedTx = tx.toBuilder()
-          .addPqAuthSig(PQAuthSig.newBuilder()
-              .setScheme(scheme)
-              .setPublicKey(ByteString.copyFrom(userKp.getPublicKey()))
-              .setSignature(ByteString.copyFrom(sig)))
+          .addPqAuthSig(PQClient.witness(timedStub, userKp, scheme, sig))
           .build();
 
       Return result = timedStub.broadcastTransaction(signedTx);

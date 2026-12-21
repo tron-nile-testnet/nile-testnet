@@ -4,6 +4,8 @@ import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
@@ -15,6 +17,7 @@ import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.crypto.pqc.PQSignature;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.Sha256Hash;
+import org.tron.protos.Protocol.Account;
 import org.tron.protos.Protocol.Block;
 import org.tron.protos.Protocol.PQAuthSig;
 import org.tron.protos.Protocol.PQScheme;
@@ -64,7 +67,6 @@ public class PQClient {
     Arrays.fill(userSeed, (byte) 0x02);
     PQSignature userKp = PQSchemeRegistry.fromSeed(PQ_SCHEME, userSeed);
 
-    byte[] userPub    = userKp.getPublicKey();
     byte[] signerAddr = userKp.getAddress();
     byte[] ownerAddr  = PQWitnessNode.USER_ADDR;
 
@@ -114,10 +116,7 @@ public class PQClient {
       // Producers must set the scheme tag explicitly; scheme=0
       // (UNKNOWN_PQ_SCHEME) is rejected by the verifier as unregistered.
       Transaction signedTx = tx.toBuilder()
-          .addPqAuthSig(PQAuthSig.newBuilder()
-              .setScheme(PQ_SCHEME)
-              .setPublicKey(ByteString.copyFrom(userPub))
-              .setSignature(ByteString.copyFrom(sig)))
+          .addPqAuthSig(witness(stub, userKp, PQ_SCHEME, sig))
           .build();
 
       System.out.println("TX id: " + ByteArray.toHexString(txId));
@@ -137,6 +136,28 @@ public class PQClient {
       channel.shutdown();
       channel.awaitTermination(5, TimeUnit.SECONDS);
     }
+  }
+
+  static PQAuthSig witness(WalletBlockingStub stub, PQSignature signer, PQScheme scheme,
+      byte[] signature) {
+    ByteString address = ByteString.copyFrom(signer.getAddress());
+    ByteString publicKey = ByteString.copyFrom(signer.getPublicKey());
+    PQAuthSig.Builder witness = PQAuthSig.newBuilder().setScheme(scheme)
+        .setSignature(ByteString.copyFrom(signature));
+    try {
+      Account account = stub.getAccount(
+          Account.newBuilder().setAddress(address).build());
+      if (account.getAddress().equals(address) && account.hasPqPublicKey()
+          && account.getPqPublicKey().getScheme() == scheme
+          && account.getPqPublicKey().getPublicKey().equals(publicKey)) {
+        return witness.setSignerAddress(address).build();
+      }
+    } catch (StatusRuntimeException e) {
+      if (e.getStatus().getCode() != Status.Code.UNIMPLEMENTED) {
+        throw e;
+      }
+    }
+    return witness.setPublicKey(publicKey).build();
   }
 
   private static byte[] longToBytes(long value) {

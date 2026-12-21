@@ -6,6 +6,7 @@ import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import com.google.protobuf.CodedInputStream;
 import com.google.protobuf.WireFormat;
 import java.io.IOException;
+import org.tron.common.crypto.pqc.PQAuthSigWire;
 import org.tron.common.overlay.message.Message;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.Constant;
@@ -34,6 +35,7 @@ public class BlockMessage extends TronMessage {
     super(data);
     precheck(data);
     this.type = MessageTypes.BLOCK.asByte();
+    PQAuthSigWire.checkBlock(data);
     this.block = new BlockCapsule(getCodedInputStream(data));
     if (Message.isFilter()) {
       Message.compareBytes(data, block.getInstance().toByteArray());
