@@ -192,6 +192,7 @@ import org.tron.core.exception.TransactionExpirationException;
 import org.tron.core.exception.VMIllegalException;
 import org.tron.core.exception.ValidateSignatureException;
 import org.tron.core.exception.ZksnarkException;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.TronNetService;
 import org.tron.core.net.message.adv.TransactionMessage;
@@ -273,6 +274,8 @@ public class Wallet {
   // the authoritative bound is checkBigIntegerRange: uint256 max is 78 decimal digits,
   // this only keeps the string short enough to convert cheaply
   private static final int MAX_SHIELDED_AMOUNT_LENGTH = 80;
+  // Blocks one range block query may cover at the default block size limit.
+  private static final long BLOCK_RANGE_LIMIT = 100;
   private static final String SHIELDED_TRANSACTION_SCAN_RANGE =
       "request requires start_block_index >= 0 && end_block_index > "
           + "start_block_index && end_block_index - start_block_index <= 1000";
@@ -2102,6 +2105,19 @@ public class Wallet {
       logger.warn(e.getMessage());
     }
     return block;
+  }
+
+  /**
+   * Most blocks one range block query may cover under the block size limit in effect; fewer
+   * as the limit grows, so a response covers the same bytes.
+   */
+  public long getBlockRangeLimit() {
+    return scaleByMaxBlockSize(BLOCK_RANGE_LIMIT);
+  }
+
+  private long scaleByMaxBlockSize(long blocks) {
+    return BlockSizeLimit.scaleByBlockSize(blocks,
+        chainBaseManager.getDynamicPropertiesStore().getMaxBlockSize());
   }
 
   public BlockList getBlocksByLimitNext(long number, long limit) {

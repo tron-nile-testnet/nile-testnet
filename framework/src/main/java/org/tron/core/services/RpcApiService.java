@@ -165,7 +165,6 @@ public class RpcApiService extends RpcService {
   public static final String CONTRACT_VALIDATE_EXCEPTION = "ContractValidateException: {}";
   private static final String EXCEPTION_CAUGHT = "exception caught";
   private static final String UNKNOWN_EXCEPTION_CAUGHT = "unknown exception caught: ";
-  private static final long BLOCK_LIMIT_NUM = 100;
   private static final long TRANSACTION_LIMIT_NUM = 1000;
   @Autowired
   private Manager dbManager;
@@ -1374,7 +1373,7 @@ public class RpcApiService extends RpcService {
       long startNum = request.getStartNum();
       long endNum = request.getEndNum();
 
-      if (endNum > 0 && endNum > startNum && endNum - startNum <= BLOCK_LIMIT_NUM) {
+      if (endNum > 0 && endNum > startNum && endNum - startNum <= wallet.getBlockRangeLimit()) {
         responseObserver.onNext(wallet.getBlocksByLimitNext(startNum, endNum - startNum));
       } else {
         responseObserver.onNext(null);
@@ -1388,7 +1387,7 @@ public class RpcApiService extends RpcService {
       long startNum = request.getStartNum();
       long endNum = request.getEndNum();
 
-      if (endNum > 0 && endNum > startNum && endNum - startNum <= BLOCK_LIMIT_NUM) {
+      if (endNum > 0 && endNum > startNum && endNum - startNum <= wallet.getBlockRangeLimit()) {
         responseObserver
             .onNext(blockList2Extention(wallet.getBlocksByLimitNext(startNum, endNum - startNum)));
       } else {
@@ -1402,7 +1401,7 @@ public class RpcApiService extends RpcService {
         StreamObserver<BlockList> responseObserver) {
       long getNum = request.getNum();
 
-      if (getNum > 0 && getNum < BLOCK_LIMIT_NUM) {
+      if (getNum > 0 && getNum < wallet.getBlockRangeLimit()) {
         responseObserver.onNext(wallet.getBlockByLatestNum(getNum));
       } else {
         responseObserver.onNext(null);
@@ -1415,7 +1414,7 @@ public class RpcApiService extends RpcService {
         StreamObserver<BlockListExtention> responseObserver) {
       long getNum = request.getNum();
 
-      if (getNum > 0 && getNum < BLOCK_LIMIT_NUM) {
+      if (getNum > 0 && getNum < wallet.getBlockRangeLimit()) {
         responseObserver.onNext(blockList2Extention(wallet.getBlockByLatestNum(getNum)));
       } else {
         responseObserver.onNext(null);
