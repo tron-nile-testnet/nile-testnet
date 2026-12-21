@@ -5,6 +5,7 @@ import static org.tron.core.Constant.ONE_THOUSAND;
 import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.core.config.Parameter.NetConstants.MAX_BLOCK_FETCH_PER_PEER;
 
+import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.p2p.P2pConfig;
 import org.tron.p2p.base.Parameter;
@@ -55,7 +56,8 @@ public final class BlockSizeLimit {
 
   /** The p2p default frame limit, raised when a block message no longer fits in it. */
   public static int getMaxMessageLength() {
-    return Math.max(Parameter.MAX_MESSAGE_LENGTH, getMaxBlockMessageSize() + FRAME_OVERHEAD);
+    return StrictMathWrapper.max(Parameter.MAX_MESSAGE_LENGTH,
+        getMaxBlockMessageSize() + FRAME_OVERHEAD);
   }
 
   /** Blocks per sync request; one request covers at most 100 default-size blocks of bytes. */
@@ -74,7 +76,7 @@ public final class BlockSizeLimit {
    */
   public static long getFetchBlockTimeout(long configured) {
     return maxBlockSize <= BLOCK_SIZE
-        ? configured : Math.max(configured, RAISED_FETCH_BLOCK_TIMEOUT);
+        ? configured : StrictMathWrapper.max(configured, RAISED_FETCH_BLOCK_TIMEOUT);
   }
 
   /**
