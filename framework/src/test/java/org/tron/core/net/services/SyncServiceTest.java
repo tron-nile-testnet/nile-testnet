@@ -1,6 +1,7 @@
 package org.tron.core.net.services;
 
 import static org.mockito.Mockito.mock;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 
 import com.google.common.cache.Cache;
 import com.google.protobuf.ByteString;
@@ -27,6 +28,7 @@ import org.tron.common.overlay.message.Message;
 import org.tron.common.utils.ReflectUtils;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.capsule.BlockCapsule;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.P2pEventHandlerImpl;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.MessageTypes;
@@ -475,6 +477,60 @@ public class SyncServiceTest extends BaseMethodTest {
       Mockito.verify(survivor).sendMessage(Mockito.any(FetchInvDataMessage.class));
     } finally {
       sync.close();
+    }
+  }
+
+  @Test
+  public void fetchBatchAndCacheFollowTheBlockSizeLimit() throws Exception {
+    Field field = PeerManager.class.getDeclaredField("peers");
+    field.setAccessible(true);
+    field.set(PeerManager.class, Collections.synchronizedList(new ArrayList<>()));
+    Channel c1 = mock(Channel.class);
+    Mockito.when(c1.getInetSocketAddress()).thenReturn(inetSocketAddress);
+    Mockito.when(c1.getInetAddress()).thenReturn(inetSocketAddress.getAddress());
+    PeerManager.add(ctx, c1);
+    peer = PeerManager.getPeers().get(0);
+    peer.setFetchAble(true);
+    for (int i = 1; i <= 120; i++) {
+      peer.getSyncBlockToFetch().add(new BlockCapsule.BlockId(Sha256Hash.ZERO_HASH, i));
+    }
+    Cache<BlockCapsule.BlockId, PeerConnection> requestBlockIds =
+        (Cache<BlockCapsule.BlockId, PeerConnection>)
+            ReflectUtils.getFieldObject(service, "requestBlockIds");
+    Map<UnparsedBlock, PeerConnection> blockWaitToProcess =
+        (Map<UnparsedBlock, PeerConnection>)
+            ReflectUtils.getFieldObject(service, "blockWaitToProcess");
+    try {
+      // At 5 MB one request carries 40 blocks instead of 100.
+      BlockSizeLimit.update(5_000_000L);
+      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
+      Assert.assertEquals(40, peer.getSyncBlockRequested().size());
+
+      peer.getSyncBlockRequested().clear();
+      requestBlockIds.invalidateAll();
+      ReflectUtils.setFieldValue(service, "maxRequestedBlockNum", 0L);
+      BlockSizeLimit.update(BLOCK_SIZE);
+      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
+      Assert.assertEquals(100, peer.getSyncBlockRequested().size());
+
+      // At 5 MB the default 500 pending blocks become 200, so 200 waiting blocks fill it.
+      peer.getSyncBlockRequested().clear();
+      requestBlockIds.invalidateAll();
+      ReflectUtils.setFieldValue(service, "maxRequestedBlockNum", 0L);
+      for (int i = 0; i < 200; i++) {
+        BlockCapsule.BlockId fillId = new BlockCapsule.BlockId(Sha256Hash.ZERO_HASH, 10000 + i);
+        blockWaitToProcess.put(new UnparsedBlock(fillId, new byte[0]), peer);
+      }
+      BlockSizeLimit.update(5_000_000L);
+      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
+      Assert.assertTrue(peer.getSyncBlockRequested().isEmpty());
+
+      BlockSizeLimit.update(BLOCK_SIZE);
+      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
+      Assert.assertEquals(100, peer.getSyncBlockRequested().size());
+    } finally {
+      BlockSizeLimit.update(BLOCK_SIZE);
+      blockWaitToProcess.clear();
     }
   }
 

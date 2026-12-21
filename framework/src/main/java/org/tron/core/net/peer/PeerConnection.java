@@ -37,6 +37,7 @@ import org.tron.core.config.Parameter.NetConstants;
 import org.tron.core.config.args.Args;
 import org.tron.core.metrics.MetricsKey;
 import org.tron.core.metrics.MetricsUtil;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.P2pRateLimiter;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.adv.InventoryMessage;
@@ -106,7 +107,7 @@ public class PeerConnection {
    * responsiveness, in the same order as TCP's SRTT gain (1/8, RFC 6298).
    *
    * <p>Blend-then-clamp is intentional: samples blend at their measured value and are
-   * clamped to fetchBlock.timeout only afterwards, so sustained degradation saturates
+   * clamped to the fetch timeout only afterwards, so sustained degradation saturates
    * within 1-3 samples (issue #6923). Accepted cost: one transient outlier (~10x a
    * healthy estimate) can jump the estimate straight to the clamp, needing ~9 healthy
    * samples to decay; hard-timeout fallback and the saturation gate (one secondary
@@ -242,8 +243,9 @@ public class PeerConnection {
 
   private long clampFetchLatency(long latency) {
     // Saturation intentionally makes the >= timeout gate in FetchBlockService trigger.
-    return StrictMathWrapper.max(0,
-        StrictMathWrapper.min(CommonParameter.getInstance().fetchBlockTimeout, latency));
+    return StrictMathWrapper.max(0, StrictMathWrapper.min(
+        BlockSizeLimit.getFetchBlockTimeout(CommonParameter.getInstance().fetchBlockTimeout),
+        latency));
   }
 
   public void setBlockBothHave(BlockId blockId) {

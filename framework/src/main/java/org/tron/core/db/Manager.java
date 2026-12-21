@@ -146,6 +146,7 @@ import org.tron.core.exception.ValidateSignatureException;
 import org.tron.core.exception.ZksnarkException;
 import org.tron.core.metrics.MetricsKey;
 import org.tron.core.metrics.MetricsUtil;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.service.MortgageService;
 import org.tron.core.service.RewardViCalService;
 import org.tron.core.services.event.exception.EventException;
@@ -565,6 +566,7 @@ public class Manager {
     if (isLite) {
       logger.info("Lite node lowestNum: {}", chainBaseManager.getLowestBlockNum());
     }
+    refreshBlockSizeLimit();
     revokingStore.enable();
     validateSignService = ExecutorServiceManager
         .newFixedThreadPool(validateSignName, Args.getInstance().getValidateSignThreadNum());
@@ -1481,6 +1483,7 @@ public class Manager {
   }
 
   private void onBlockApplied(BlockCapsule block) {
+    refreshBlockSizeLimit();
     if (Metrics.enabled()) {
       String witnessAddr = StringUtil.encode58Check(block.getWitnessAddress().toByteArray());
       List<TransactionCapsule> blockTxs = block.getTransactions();
@@ -1491,6 +1494,21 @@ public class Manager {
           .count();
       Metrics.histogramObserve(MetricKeys.Histogram.BLOCK_PQ_TRANSACTION_COUNT,
           pqTxCount, witnessAddr);
+    }
+  }
+
+  /**
+   * Applies the MAX_BLOCK_SIZE value of the head state to the network layer: at startup and
+   * after every block that changes the head, whether it came from a peer or was produced here.
+   * A block is packed and checked against the value in effect before it, so the maintenance
+   * block that applies a new value still fits the old one. A failure is logged and never fails
+   * an applied block; the next block retries.
+   */
+  private void refreshBlockSizeLimit() {
+    try {
+      BlockSizeLimit.update(getDynamicPropertiesStore().getMaxBlockSize());
+    } catch (RuntimeException e) {
+      logger.error("Refresh block size limit failed", e);
     }
   }
 

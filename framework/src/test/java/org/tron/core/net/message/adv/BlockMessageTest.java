@@ -17,10 +17,10 @@ import org.junit.Test;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.tron.common.overlay.message.Message;
-import org.tron.core.Constant;
 import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.exception.P2pException;
 import org.tron.core.exception.P2pException.TypeEnum;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.message.MessageTypes;
 import org.tron.core.net.message.TronMessageFactory;
 import org.tron.protos.Protocol.Block;
@@ -29,8 +29,9 @@ import org.tron.protos.Protocol.Transaction;
 
 public class BlockMessageTest {
 
-  private static final int MAX_TRANSACTION_COUNT =
-      BlockMessage.MAX_BLOCK_SIZE / Constant.MIN_TRANSACTION_SIZE;
+  private static final int MAX_BLOCK_MESSAGE_SIZE = BlockSizeLimit.getMaxBlockMessageSize();
+
+  private static final int MAX_TRANSACTION_COUNT = BlockSizeLimit.getMaxTransactionCount();
 
   private static Block sampleBlock() {
     return Block.newBuilder().setBlockHeader(BlockHeader.newBuilder()
@@ -70,7 +71,7 @@ public class BlockMessageTest {
 
   @Test
   public void rawSizeBoundaryIsAcceptedWithEitherFilterSetting() throws Exception {
-    for (int size : new int[] {BlockMessage.MAX_BLOCK_SIZE - 1, BlockMessage.MAX_BLOCK_SIZE}) {
+    for (int size : new int[] {MAX_BLOCK_MESSAGE_SIZE - 1, MAX_BLOCK_MESSAGE_SIZE}) {
       // The two tags and two three-byte lengths add eight bytes at these sizes.
       Block block = Block.newBuilder().setBlockHeader(BlockHeader.newBuilder()
           .setWitnessSignature(ByteString.copyFrom(new byte[size - 8]))).build();
@@ -87,7 +88,7 @@ public class BlockMessageTest {
 
   @Test
   public void oversizedRawPayloadIsRejectedBeforeCapsuleConstruction() {
-    byte[] data = new byte[BlockMessage.MAX_BLOCK_SIZE + 1];
+    byte[] data = new byte[MAX_BLOCK_MESSAGE_SIZE + 1];
     for (boolean filter : new boolean[] {false, true}) {
       try (MockedStatic<Message> messages = mockStatic(Message.class, CALLS_REAL_METHODS);
           MockedConstruction<BlockCapsule> capsules = mockConstruction(BlockCapsule.class)) {
@@ -103,7 +104,7 @@ public class BlockMessageTest {
 
   @Test
   public void oversizedNoncanonicalPayloadIsRejectedDespiteSmallParsedSize() throws Exception {
-    byte[] data = new byte[BlockMessage.MAX_BLOCK_SIZE + 2];
+    byte[] data = new byte[MAX_BLOCK_MESSAGE_SIZE + 2];
     for (int i = 0; i < data.length; i += 2) {
       // Repeated empty occurrences of the singular block_header merge into one header.
       data[i] = 0x12;

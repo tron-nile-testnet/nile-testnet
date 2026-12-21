@@ -18,6 +18,7 @@ import org.tron.common.prometheus.Metrics;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.ChainBaseManager;
 import org.tron.core.capsule.BlockCapsule;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.adv.FetchInvDataMessage;
 import org.tron.core.net.peer.Item;
@@ -35,8 +36,6 @@ public class FetchBlockService {
   private ChainBaseManager chainBaseManager;
 
   private volatile FetchBlockInfo fetchBlockInfo = null;
-
-  private final long fetchTimeOut = CommonParameter.getInstance().fetchBlockTimeout;
 
   private static final double BLOCK_FETCH_LEFT_TIME_PERCENT = 0.5;
 
@@ -121,6 +120,7 @@ public class FetchBlockService {
         }
       });
     } else {
+      long fetchTimeOut = getFetchTimeOut();
       if (System.currentTimeMillis() - fetchBlock.getTime() >= fetchTimeOut) {
         logger.info("Clear fetchBlockInfo due to fetch block {} timeout {}ms",
                 fetchBlock.getHash(), fetchTimeOut);
@@ -133,6 +133,7 @@ public class FetchBlockService {
     double newPeerLatency = getPeerLatency(newPeer);
     double oldPeerLatency = getPeerLatency(fetchBlock.getPeer());
     long oldPeerSpendTime = System.currentTimeMillis() - fetchBlock.getTime();
+    long fetchTimeOut = getFetchTimeOut();
     // Switch unconditionally on a hard timeout: an unseeded or saturated old peer must not
     // permanently wedge fetchBlockInfo.
     if (oldPeerSpendTime >= fetchTimeOut) {
@@ -147,6 +148,10 @@ public class FetchBlockService {
     double oldPeerLeftTime = oldPeerLatency - oldPeerSpendTime;
     return newPeerLatency < oldPeerLeftTime * BLOCK_FETCH_LEFT_TIME_PERCENT
         && oldPeerSpendTime + newPeerLatency < fetchTimeOut;
+  }
+
+  private static long getFetchTimeOut() {
+    return BlockSizeLimit.getFetchBlockTimeout(CommonParameter.getInstance().fetchBlockTimeout);
   }
 
   private double getPeerLatency(PeerConnection peerConnection) {

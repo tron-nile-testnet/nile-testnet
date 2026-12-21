@@ -3,6 +3,7 @@ package org.tron.core.db;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
@@ -84,6 +85,7 @@ import org.tron.core.capsule.AccountCapsule;
 import org.tron.core.capsule.AssetIssueCapsule;
 import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.BytesCapsule;
+import org.tron.core.capsule.ProposalCapsule;
 import org.tron.core.capsule.ReceiptCapsule;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.capsule.TransactionInfoCapsule;
@@ -119,6 +121,7 @@ import org.tron.core.exception.VMIllegalException;
 import org.tron.core.exception.ValidateScheduleException;
 import org.tron.core.exception.ValidateSignatureException;
 import org.tron.core.exception.ZksnarkException;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.store.AccountStore;
 import org.tron.core.store.CodeStore;
@@ -127,6 +130,8 @@ import org.tron.core.store.ExchangeStore;
 import org.tron.core.store.ExchangeV2Store;
 import org.tron.core.store.IncrementalMerkleTreeStore;
 import org.tron.core.store.StoreFactory;
+import org.tron.core.utils.ProposalUtil.ProposalType;
+import org.tron.p2p.P2pConfig;
 import org.tron.protos.Protocol;
 import org.tron.protos.Protocol.Account;
 import org.tron.protos.Protocol.AccountType;
@@ -2042,6 +2047,54 @@ public class ManagerTest extends BaseMethodTest {
       Assert.assertEquals(1, block.getTransactions().size());
       Assert.assertEquals(tx.getTransactionId(),
           block.getTransactions().get(0).getTransactionId());
+    }
+  }
+
+  @Test
+  public void producedMaintenanceBlockRefreshesBlockSizeLimit() throws Exception {
+    dbManager.stopRePushThread();
+    byte[] witnessKey = ByteArray.fromHexString(privateKey);
+    ByteString witness = ByteString.copyFrom(ECKey.fromPrivate(witnessKey).getAddress());
+    chainManager.getWitnessScheduleStore().saveActiveWitnesses(new ArrayList<>());
+    chainManager.addWitness(witness);
+    long time = 1533529947843L;
+    dbManager.pushBlock(new BlockCapsule(blockGenerate.getSignedBlock(witness, time, witnessKey)));
+
+    // The next block is a maintenance block that applies a MAX_BLOCK_SIZE proposal approved by
+    // the only active witness.
+    DynamicPropertiesStore store = chainManager.getDynamicPropertiesStore();
+    store.saveNextMaintenanceTime(time + 3000);
+    ProposalCapsule proposal = new ProposalCapsule(witness, 1);
+    proposal.setParameters(
+        Collections.singletonMap(ProposalType.MAX_BLOCK_SIZE.getCode(), 5_000_000L));
+    proposal.setExpirationTime(time + 3000);
+    proposal.addApproval(witness);
+    chainManager.getProposalStore().put(proposal.createDbKey(), proposal);
+    store.saveLatestProposalNum(1);
+
+    Param.Miner miner = Param.getInstance().new Miner(witnessKey, witness, witness);
+    P2pConfig p2pConfig = CommonParameter.getInstance().getP2pConfig();
+    try {
+      Assert.assertEquals(Parameter.ChainConstant.BLOCK_SIZE + 1_000,
+          BlockSizeLimit.getMaxBlockMessageSize());
+      BlockCapsule next;
+      synchronized (dbManager) {
+        // Produced and pushed here, as BlockHandleImpl.produce does.
+        dbManager.pushBlock(dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE));
+        next = dbManager.generateBlock(miner, time + 6000, Long.MAX_VALUE);
+      }
+      Assert.assertEquals(5_000_000L, store.getMaxBlockSize());
+      Assert.assertEquals(5_001_000, BlockSizeLimit.getMaxBlockMessageSize());
+
+      // A failed refresh is logged and does not fail the block that was applied.
+      P2pConfig failing = mock(P2pConfig.class);
+      doThrow(new IllegalStateException("closed")).when(failing).setMaxMessageLength(anyInt());
+      CommonParameter.getInstance().p2pConfig = failing;
+      dbManager.pushBlock(next);
+      Assert.assertEquals(next.getBlockId(), chainManager.getHeadBlockId());
+    } finally {
+      CommonParameter.getInstance().p2pConfig = p2pConfig;
+      BlockSizeLimit.update(Parameter.ChainConstant.BLOCK_SIZE);
     }
   }
 
