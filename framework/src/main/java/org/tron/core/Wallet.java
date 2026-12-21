@@ -276,9 +276,8 @@ public class Wallet {
   private static final int MAX_SHIELDED_AMOUNT_LENGTH = 80;
   // Blocks one range block query may cover at the default block size limit.
   private static final long BLOCK_RANGE_LIMIT = 100;
-  private static final String SHIELDED_TRANSACTION_SCAN_RANGE =
-      "request requires start_block_index >= 0 && end_block_index > "
-          + "start_block_index && end_block_index - start_block_index <= 1000";
+  // Blocks one shielded note scan may cover at the default block size limit.
+  private static final long SHIELDED_SCAN_RANGE_LIMIT = 1000;
   // ABI: pos(32) + cm(32) + cv(32) + epk(32) + ciphertext bytes32[21](672)
   private static final int SHIELDED_TRC20_NOTE_LOG_SIZE = 800;
   private static String addressPreFixString = Constant.ADD_PRE_FIX_STRING_MAINNET;//default testnet
@@ -2115,6 +2114,22 @@ public class Wallet {
     return scaleByMaxBlockSize(BLOCK_RANGE_LIMIT);
   }
 
+  /**
+   * Most blocks one shielded note scan may cover under the block size limit in effect; fewer
+   * as the limit grows, since a scan holds all its blocks in memory at once.
+   */
+  public long getShieldedScanRangeLimit() {
+    return scaleByMaxBlockSize(SHIELDED_SCAN_RANGE_LIMIT);
+  }
+
+  private void checkShieldedScanRange(long startNum, long endNum) throws BadItemException {
+    long limit = getShieldedScanRangeLimit();
+    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= limit)) {
+      throw new BadItemException("request requires start_block_index >= 0 && end_block_index > "
+          + "start_block_index && end_block_index - start_block_index <= " + limit);
+    }
+  }
+
   private long scaleByMaxBlockSize(long blocks) {
     return BlockSizeLimit.scaleByBlockSize(blocks,
         chainBaseManager.getDynamicPropertiesStore().getMaxBlockSize());
@@ -3654,10 +3669,7 @@ public class Wallet {
   private GrpcAPI.DecryptNotes queryNoteByIvk(long startNum, long endNum, byte[] ivk)
       throws BadItemException, ZksnarkException {
     GrpcAPI.DecryptNotes.Builder builder = GrpcAPI.DecryptNotes.newBuilder();
-    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= 1000)) {
-      throw new BadItemException(
-          SHIELDED_TRANSACTION_SCAN_RANGE);
-    }
+    checkShieldedScanRange(startNum, endNum);
     BlockList blockList = this.getBlocksByLimitNext(startNum, endNum - startNum);
     for (Block block : blockList.getBlockList()) {
       for (Transaction transaction : block.getTransactionsList()) {
@@ -3767,10 +3779,7 @@ public class Wallet {
     checkAllowShieldedTransactionApi();
 
     GrpcAPI.DecryptNotes.Builder builder = GrpcAPI.DecryptNotes.newBuilder();
-    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= 1000)) {
-      throw new BadItemException(
-          SHIELDED_TRANSACTION_SCAN_RANGE);
-    }
+    checkShieldedScanRange(startNum, endNum);
     BlockList blockList = this.getBlocksByLimitNext(startNum, endNum - startNum);
     for (Block block : blockList.getBlockList()) {
       for (Transaction transaction : block.getTransactionsList()) {
@@ -4217,10 +4226,7 @@ public class Wallet {
   private DecryptNotesTRC20 queryTRC20NoteByIvk(long startNum, long endNum,
       byte[] shieldedTRC20ContractAddress, byte[] ivk, byte[] ak, byte[] nk)
       throws BadItemException, ZksnarkException, ContractExeException {
-    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= 1000)) {
-      throw new BadItemException(
-          SHIELDED_TRANSACTION_SCAN_RANGE);
-    }
+    checkShieldedScanRange(startNum, endNum);
 
     DecryptNotesTRC20.Builder builder = DecryptNotesTRC20.newBuilder();
     BlockList blockList = this.getBlocksByLimitNext(startNum, endNum - startNum);
@@ -4422,10 +4428,7 @@ public class Wallet {
     checkAllowShieldedTransactionApi();
 
     DecryptNotesTRC20.Builder builder = DecryptNotesTRC20.newBuilder();
-    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= 1000)) {
-      throw new BadItemException(
-          SHIELDED_TRANSACTION_SCAN_RANGE);
-    }
+    checkShieldedScanRange(startNum, endNum);
     BlockList blockList = this.getBlocksByLimitNext(startNum, endNum - startNum);
     for (Block block : blockList.getBlockList()) {
       for (Transaction transaction : block.getTransactionsList()) {

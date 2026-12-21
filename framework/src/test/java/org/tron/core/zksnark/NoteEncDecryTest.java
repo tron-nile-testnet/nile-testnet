@@ -542,6 +542,7 @@ public class NoteEncDecryTest extends BaseTest {
     GrpcAPI.BlockList blocks = GrpcAPI.BlockList.newBuilder()
         .addBlock(Block.newBuilder().addTransactions(transaction)).build();
     doReturn(blocks).when(scanner).getBlocksByLimitNext(0, 1);
+    doReturn(1000L).when(scanner).getShieldedScanRangeLimit();
 
     boolean previousAllow = Args.getInstance().isAllowShieldedTransactionApi();
     Args.getInstance().setAllowShieldedTransactionApi(true);

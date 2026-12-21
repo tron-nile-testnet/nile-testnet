@@ -4,11 +4,17 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 
 import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
+import java.lang.reflect.Field;
 import java.util.Arrays;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -16,9 +22,12 @@ import org.junit.Test;
 import org.tron.api.GrpcAPI;
 import org.tron.common.crypto.Hash;
 import org.tron.common.utils.ByteArray;
+import org.tron.core.ChainBaseManager;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.config.args.Args;
+import org.tron.core.exception.BadItemException;
 import org.tron.core.exception.ZksnarkException;
+import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.core.zen.address.FullViewingKey;
 import org.tron.core.zen.address.KeyIo;
 import org.tron.core.zen.address.PaymentAddress;
@@ -178,7 +187,39 @@ public class WalletShieldedNoteScanTest {
     GrpcAPI.BlockList blocks = GrpcAPI.BlockList.newBuilder()
         .addBlock(Block.newBuilder().addTransactions(transaction)).build();
     doReturn(blocks).when(scanner).getBlocksByLimitNext(0, 1);
+    doReturn(1000L).when(scanner).getShieldedScanRangeLimit();
     return scanner;
+  }
+
+  @Test
+  public void scanRangeFollowsTheBlockSizeLimitInEffect() throws Exception {
+    DynamicPropertiesStore properties = mock(DynamicPropertiesStore.class);
+    ChainBaseManager chainBaseManager = mock(ChainBaseManager.class);
+    when(chainBaseManager.getDynamicPropertiesStore()).thenReturn(properties);
+    Wallet scanner = spy(new Wallet());
+    Field field = Wallet.class.getDeclaredField("chainBaseManager");
+    field.setAccessible(true);
+    field.set(scanner, chainBaseManager);
+    doReturn(GrpcAPI.BlockList.getDefaultInstance()).when(scanner)
+        .getBlocksByLimitNext(anyLong(), anyLong());
+
+    when(properties.getMaxBlockSize()).thenReturn((long) BLOCK_SIZE);
+    assertEquals(1000, scanner.getShieldedScanRangeLimit());
+    assertEquals(0, scanner.scanNoteByOvk(0, 1000, ovk).getNoteTxsCount());
+    assertScanRangeRejected(scanner, 1001, 1000);
+
+    // At 5 MB a scan covers 400 blocks, the bytes of 1000 blocks at 2 MB.
+    when(properties.getMaxBlockSize()).thenReturn(5_000_000L);
+    assertEquals(400, scanner.getShieldedScanRangeLimit());
+    assertEquals(0, scanner.scanNoteByOvk(0, 400, ovk).getNoteTxsCount());
+    assertScanRangeRejected(scanner, 401, 400);
+  }
+
+  private static void assertScanRangeRejected(Wallet scanner, long endNum, long limit) {
+    BadItemException e = assertThrows(BadItemException.class,
+        () -> scanner.scanNoteByOvk(0, endNum, ovk));
+    assertTrue(e.getMessage(), e.getMessage().endsWith(
+        "end_block_index - start_block_index <= " + limit));
   }
 
   private static void assertScannedNote(Note expected, GrpcAPI.Note actual) {

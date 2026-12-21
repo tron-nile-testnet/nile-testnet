@@ -1609,6 +1609,7 @@ public class WalletMockTest {
 
     Wallet wallet = spy(new Wallet());
     doReturn(blockList).when(wallet).getBlocksByLimitNext(anyLong(), anyLong());
+    doReturn(1000L).when(wallet).getShieldedScanRangeLimit();
     doReturn(info).when(wallet).getTransactionInfoById(any());
 
     // Bypass the real ZK crypto: return a valid note and a deterministic payment address
