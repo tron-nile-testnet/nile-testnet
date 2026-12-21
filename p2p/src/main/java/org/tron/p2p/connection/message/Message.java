@@ -1,6 +1,7 @@
 package org.tron.p2p.connection.message;
 
 import org.apache.commons.lang3.ArrayUtils;
+import org.tron.p2p.base.Parameter;
 import org.tron.p2p.connection.message.base.P2pDisconnectMessage;
 import org.tron.p2p.connection.message.detect.StatusMessage;
 import org.tron.p2p.connection.message.handshake.HelloMessage;
@@ -39,6 +40,11 @@ public abstract class Message {
   public static Message parse(byte[] encode) throws P2pException {
     byte type = encode[0];
     try {
+      // P2p messages keep the default limit when the application raises the frame limit.
+      if (encode.length >= Parameter.MAX_MESSAGE_LENGTH) {
+        throw new P2pException(P2pException.TypeEnum.BAD_MESSAGE,
+            "type=" + type + ", len=" + encode.length);
+      }
       byte[] data = ArrayUtils.subarray(encode, 1, encode.length);
       Message message;
       switch (MessageType.fromByte(type)) {

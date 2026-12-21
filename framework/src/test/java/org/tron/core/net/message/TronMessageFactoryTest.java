@@ -11,15 +11,20 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
+import static org.tron.core.config.Parameter.ChainConstant.MAX_BLOCK_SIZE_LIMIT;
 
 import java.net.InetSocketAddress;
 import org.junit.Test;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.tron.common.overlay.message.Message;
+import org.tron.consensus.pbft.message.PbftMessage;
 import org.tron.core.exception.P2pException;
 import org.tron.core.exception.P2pException.TypeEnum;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.P2pEventHandlerImpl;
+import org.tron.core.net.message.adv.BlockMessage;
 import org.tron.core.net.message.adv.TransactionMessage;
 import org.tron.core.net.message.adv.TransactionsMessage;
 import org.tron.core.net.message.base.DisconnectMessage;
@@ -128,6 +133,60 @@ public class TronMessageFactoryTest {
       DisconnectMessage disconnect = (DisconnectMessage) TronMessageFactory.create(
           new DisconnectMessage(ReasonCode.REQUESTED).getSendBytes());
       assertEquals(ReasonCode.REQUESTED, disconnect.getReason());
+    }
+  }
+
+  @Test
+  public void onlyBlocksExceedTheDefaultLimitWhenTheBlockSizeLimitGrows() throws Exception {
+    BlockSizeLimit.update(MAX_BLOCK_SIZE_LIMIT);
+    try {
+      try (MockedConstruction<BlockMessage> blocks = mockConstruction(BlockMessage.class)) {
+        TronMessageFactory.create(
+            withType(MessageTypes.BLOCK, new byte[BlockSizeLimit.getMaxBlockMessageSize()]));
+        assertEquals(1, blocks.constructed().size());
+      }
+      // BlockMessage still checks a block against the block size limit.
+      P2pException overBlock = assertThrows(P2pException.class, () -> TronMessageFactory.create(
+          withType(MessageTypes.BLOCK, new byte[BlockSizeLimit.getMaxBlockMessageSize() + 1])));
+      assertEquals(TypeEnum.BAD_MESSAGE, overBlock.getType());
+      assertEquals("block size over limit", overBlock.getMessage());
+    } finally {
+      BlockSizeLimit.update(BLOCK_SIZE);
+    }
+  }
+
+  @Test
+  public void otherTypesKeepTheDefaultLimitWhenTheBlockSizeLimitGrows() {
+    MessageTypes[] types = {MessageTypes.TRXS, MessageTypes.INVENTORY,
+        MessageTypes.FETCH_INV_DATA, MessageTypes.SYNC_BLOCK_CHAIN,
+        MessageTypes.BLOCK_CHAIN_INVENTORY, MessageTypes.PBFT_COMMIT_MSG,
+        MessageTypes.P2P_DISCONNECT};
+    BlockSizeLimit.update(MAX_BLOCK_SIZE_LIMIT);
+    try {
+      // The largest body today's p2p limit admits still passes the size check.
+      P2pException atLimit = assertThrows(P2pException.class, () -> TronMessageFactory.create(
+          withType((byte) 0x22, new byte[Parameter.MAX_MESSAGE_LENGTH - 2])));
+      assertEquals(TypeEnum.NO_SUCH_MESSAGE, atLimit.getType());
+      for (MessageTypes type : types) {
+        P2pException exception = assertThrows(P2pException.class, () -> TronMessageFactory
+            .create(withType(type, new byte[Parameter.MAX_MESSAGE_LENGTH - 1])));
+        assertEquals(type.name(), TypeEnum.BAD_MESSAGE, exception.getType());
+      }
+    } finally {
+      BlockSizeLimit.update(BLOCK_SIZE);
+    }
+  }
+
+  @Test
+  public void pbftMessagesKeepTheDefaultLimitWhenTheBlockSizeLimitGrows() {
+    BlockSizeLimit.update(MAX_BLOCK_SIZE_LIMIT);
+    try (MockedConstruction<PbftMessage> messages = mockConstruction(PbftMessage.class)) {
+      P2pException exception = assertThrows(P2pException.class, () -> PbftMessageFactory.create(
+          withType(MessageTypes.PBFT_MSG, new byte[Parameter.MAX_MESSAGE_LENGTH - 1])));
+      assertEquals(TypeEnum.BAD_MESSAGE, exception.getType());
+      assertTrue(messages.constructed().isEmpty());
+    } finally {
+      BlockSizeLimit.update(BLOCK_SIZE);
     }
   }
 
