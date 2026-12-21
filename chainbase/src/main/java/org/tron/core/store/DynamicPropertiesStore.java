@@ -269,8 +269,9 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   private static final byte[] ALLOW_ML_DSA_44 = "ALLOW_ML_DSA_44".getBytes();
 
-  private static final byte[] ALLOW_TVM_FN_DSA_512 = "ALLOW_TVM_FN_DSA_512".getBytes();
-  private static final byte[] ALLOW_TVM_ML_DSA_44 = "ALLOW_TVM_ML_DSA_44".getBytes();
+  private static final long PQ_NATIVE = 1L;
+  public static final long PQ_TVM = 2L;
+  public static final long PQ_BOTH = PQ_NATIVE | PQ_TVM;
 
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
@@ -3146,7 +3147,7 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
   }
 
   public boolean allowFnDsa512() {
-    return getAllowFnDsa512() == 1L;
+    return (getAllowFnDsa512() & PQ_NATIVE) != 0;
   }
 
   public long getAllowMlDsa44() {
@@ -3161,35 +3162,7 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
   }
 
   public boolean allowMlDsa44() {
-    return getAllowMlDsa44() == 1L;
-  }
-
-  public boolean hasAllowTvmFnDsa512() {
-    return has(ALLOW_TVM_FN_DSA_512);
-  }
-
-  // Historical Nile snapshots share the native flag until the first PQ2 governance write.
-  public long getAllowTvmFnDsa512() {
-    return Optional.ofNullable(getUnchecked(ALLOW_TVM_FN_DSA_512))
-        .map(BytesCapsule::getData)
-        .map(ByteArray::toLong)
-        .orElseGet(this::getAllowFnDsa512);
-  }
-
-  public void saveAllowTvmFnDsa512(long value) {
-    put(ALLOW_TVM_FN_DSA_512, new BytesCapsule(ByteArray.fromLong(value)));
-  }
-
-  // ML-DSA was never activated on Nile before PQ2.
-  public long getAllowTvmMlDsa44() {
-    return Optional.ofNullable(getUnchecked(ALLOW_TVM_ML_DSA_44))
-        .map(BytesCapsule::getData)
-        .map(ByteArray::toLong)
-        .orElse(0L);
-  }
-
-  public void saveAllowTvmMlDsa44(long value) {
-    put(ALLOW_TVM_ML_DSA_44, new BytesCapsule(ByteArray.fromLong(value)));
+    return (getAllowMlDsa44() & PQ_NATIVE) != 0;
   }
 
   /**

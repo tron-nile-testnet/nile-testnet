@@ -8,20 +8,24 @@ import static org.tron.core.config.Parameter.ForkBlockVersionEnum.VERSION_4_8_2_
 import static org.tron.core.config.Parameter.ForkBlockVersionEnum.VERSION_4_8_3_PQ2;
 import static org.tron.core.utils.ProposalUtil.ProposalType.ALLOW_FN_DSA_512;
 import static org.tron.core.utils.ProposalUtil.ProposalType.ALLOW_ML_DSA_44;
-import static org.tron.core.utils.ProposalUtil.ProposalType.ALLOW_TVM_FN_DSA_512;
-import static org.tron.core.utils.ProposalUtil.ProposalType.ALLOW_TVM_ML_DSA_44;
 
+import com.google.protobuf.ByteString;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import javax.annotation.Resource;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
 import org.tron.common.runtime.vm.DataWord;
 import org.tron.common.utils.ForkController;
+import org.tron.common.utils.Sha256Hash;
 import org.tron.core.Wallet;
+import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.ProposalCapsule;
 import org.tron.core.config.args.Args;
 import org.tron.core.consensus.ProposalService;
@@ -47,6 +51,7 @@ public class PqTvmProposalTest extends BaseTest {
   private Wallet wallet;
   private DynamicPropertiesStore store;
   private ForkController fork;
+  private ISession session;
 
   @Before
   public void setUp() {
@@ -54,16 +59,34 @@ public class PqTvmProposalTest extends BaseTest {
     fork = chainBaseManager.getForkController();
     fork.init(chainBaseManager);
     ConfigLoader.disable = false;
-  }
-
-  private void setVotes(int votes) {
+    session = dbManager.getRevokingStore().buildSession();
     store.saveLatestBlockHeaderTimestamp(
         VERSION_4_8_3_PQ2.getHardForkTime() + store.getMaintenanceTimeInterval());
     byte[] stats = new byte[27];
     Arrays.fill(stats, (byte) 1);
     store.statsByVersion(VERSION_4_8_2_PQ1.getValue(), stats.clone());
-    Arrays.fill(stats, votes, stats.length, (byte) 0);
+    Arrays.fill(stats, 21, stats.length, (byte) 0);
     store.statsByVersion(VERSION_4_8_3_PQ2.getValue(), stats);
+    List<ByteString> witnesses = new ArrayList<>();
+    for (int i = 0; i < stats.length; i++) {
+      byte[] address = new byte[21];
+      address[20] = (byte) i;
+      witnesses.add(ByteString.copyFrom(address));
+    }
+    chainBaseManager.getWitnessScheduleStore().saveActiveWitnesses(witnesses);
+    assertFalse(fork.pass(VERSION_4_8_3_PQ2));
+  }
+
+  @After
+  public void tearDown() {
+    session.close();
+  }
+
+  private void vote(int witness) {
+    ByteString address = chainBaseManager.getWitnessScheduleStore().getActiveWitnesses()
+        .get(witness);
+    dbManager.updateFork(new BlockCapsule(1L, Sha256Hash.ZERO_HASH,
+        store.getLatestBlockHeaderTimestamp(), address));
   }
 
   private void validate(ProposalType type, long value) throws ContractValidateException {
@@ -72,120 +95,102 @@ public class PqTvmProposalTest extends BaseTest {
 
   private void apply(ProposalType type, long value) throws ContractValidateException {
     validate(type, value);
-    assertTrue(ProposalService.process(dbManager, new ProposalCapsule(Proposal.newBuilder()
-        .putParameters(type.getCode(), value).build())));
+    Proposal proposal = Proposal.newBuilder().putParameters(type.getCode(), value).build();
+    assertTrue(ProposalService.process(dbManager, new ProposalCapsule(proposal)));
   }
 
   @Test
-  public void tvmProposalsRequirePq2AndAChangeOfValue() throws Exception {
-    assertEquals(1004L, ALLOW_TVM_FN_DSA_512.getCode());
-    assertEquals(1005L, ALLOW_TVM_ML_DSA_44.getCode());
-    try (ISession ignored = dbManager.getRevokingStore().buildSession()) {
-      setVotes(21);
-      apply(ALLOW_FN_DSA_512, 1);
-      assertThrows(ContractValidateException.class, () -> validate(ALLOW_TVM_FN_DSA_512, 0));
-      assertThrows(ContractValidateException.class, () -> validate(ALLOW_TVM_ML_DSA_44, 1));
-      setVotes(22);
-      for (ProposalType type : new ProposalType[]{ALLOW_TVM_FN_DSA_512, ALLOW_TVM_ML_DSA_44}) {
-        assertThrows(ContractValidateException.class, () -> validate(type, -1));
-        assertThrows(ContractValidateException.class, () -> validate(type, 2));
-      }
-      assertThrows(ContractValidateException.class, () -> validate(ALLOW_TVM_FN_DSA_512, 1));
-      assertThrows(ContractValidateException.class, () -> validate(ALLOW_TVM_ML_DSA_44, 0));
-      assertFalse(store.hasAllowTvmFnDsa512());
-      apply(ALLOW_TVM_FN_DSA_512, 0);
-      apply(ALLOW_TVM_ML_DSA_44, 1);
-      assertState(true, false, false, true);
-      apply(ALLOW_FN_DSA_512, 0);
-      apply(ALLOW_FN_DSA_512, 1);
-      assertState(true, false, false, true);
+  public void proposalValidationChangesAtPq2() throws Exception {
+    assertFalse(ProposalType.contain(1004));
+    assertFalse(ProposalType.contain(1005));
+    ProposalType[] types = {ALLOW_FN_DSA_512, ALLOW_ML_DSA_44};
+    for (ProposalType type : types) {
+      validate(type, 1);
+      assertThrows(ContractValidateException.class, () -> validate(type, 2));
+      assertThrows(ContractValidateException.class, () -> validate(type, 3));
     }
-  }
 
-  @Test
-  public void historicalFnStateFollowsNativeUntilFirstPq2ChangeAndRollsBack() throws Exception {
-    try (ISession history = dbManager.getRevokingStore().buildSession()) {
-      setVotes(21);
-      assertState(false, false, false, false);
-      apply(ALLOW_FN_DSA_512, 1);
-      assertState(true, true, false, false);
-      assertFalse(store.hasAllowTvmFnDsa512());
-      // The native proposal was created before PQ2 and takes effect after the fork.
-      validate(ALLOW_FN_DSA_512, 0);
-      ProposalCapsule pending = new ProposalCapsule(Proposal.newBuilder()
-          .putParameters(ALLOW_FN_DSA_512.getCode(), 0).build());
-      try (ISession upgrade = dbManager.getRevokingStore().buildSession()) {
-        setVotes(22);
-        assertState(true, true, false, false);
-        assertTrue(ProposalService.process(dbManager, pending));
-        assertTrue(store.hasAllowTvmFnDsa512());
-        assertState(false, true, false, false);
-        apply(ALLOW_ML_DSA_44, 1);
-        assertState(false, true, true, false);
-        apply(ALLOW_TVM_ML_DSA_44, 1);
-        assertState(false, true, true, true);
-        apply(ALLOW_TVM_FN_DSA_512, 0);
-        apply(ALLOW_ML_DSA_44, 0);
-        assertState(false, false, false, true);
-        apply(ALLOW_TVM_ML_DSA_44, 0);
-        apply(ALLOW_TVM_FN_DSA_512, 1);
-        assertState(false, true, false, false);
-      }
-      assertFalse(store.hasAllowTvmFnDsa512());
-      assertState(true, true, false, false);
-      apply(ALLOW_FN_DSA_512, 0);
-      assertState(false, false, false, false);
-    }
-  }
-
-  @Test
-  public void firstNativeEnableAfterPq2PreservesDisabledTvm() throws Exception {
-    try (ISession ignored = dbManager.getRevokingStore().buildSession()) {
-      setVotes(22);
-      apply(ALLOW_FN_DSA_512, 1);
-      apply(ALLOW_ML_DSA_44, 1);
-      assertTrue(store.hasAllowTvmFnDsa512());
-      assertState(true, false, true, false);
-      apply(ALLOW_TVM_FN_DSA_512, 1);
-      apply(ALLOW_TVM_ML_DSA_44, 1);
-      assertState(true, true, true, true);
-    }
-  }
-
-  @Test
-  public void explicitTvmValueWinsInBothParameterOrders() throws Exception {
-    for (boolean nativeFirst : new boolean[]{true, false}) {
-      try (ISession ignored = dbManager.getRevokingStore().buildSession()) {
-        setVotes(22);
-        ProposalType first = nativeFirst ? ALLOW_FN_DSA_512 : ALLOW_TVM_FN_DSA_512;
-        ProposalType second = nativeFirst ? ALLOW_TVM_FN_DSA_512 : ALLOW_FN_DSA_512;
-        validate(first, 1);
-        validate(second, 1);
-        assertTrue(ProposalService.process(dbManager, new ProposalCapsule(Proposal.newBuilder()
-            .putParameters(first.getCode(), 1L).putParameters(second.getCode(), 1L).build())));
-        assertState(true, true, false, false);
-        apply(ALLOW_FN_DSA_512, 0);
-        assertState(false, true, false, false);
+    vote(21);
+    assertTrue(fork.pass(VERSION_4_8_3_PQ2));
+    for (ProposalType type : types) {
+      for (long invalid : new long[]{-1, 4, Long.MAX_VALUE}) {
+        assertThrows(ContractValidateException.class, () -> validate(type, invalid));
       }
     }
   }
 
-  private void assertState(boolean fnNative, boolean fnTvm, boolean mlNative, boolean mlTvm) {
+  @Test
+  public void algorithmsCanChangeIndependently() throws Exception {
+    vote(21);
+    for (long mode : new long[]{1, 2, 3, 0}) {
+      apply(ALLOW_FN_DSA_512, mode);
+      assertModes(mode, 0);
+      assertThrows(ContractValidateException.class, () -> validate(ALLOW_FN_DSA_512, mode));
+    }
+    for (long mode : new long[]{1, 2, 3, 0}) {
+      apply(ALLOW_ML_DSA_44, mode);
+      assertModes(0, mode);
+      assertThrows(ContractValidateException.class, () -> validate(ALLOW_ML_DSA_44, mode));
+    }
+  }
+
+  @Test
+  public void activationMigratesLegacyOneOnceAndRollsBackWithVotes() throws Exception {
+    apply(ALLOW_FN_DSA_512, 1);
+    vote(0); // Still 21 of 27.
+    assertModes(1, 0);
+    try (ISession upgrade = dbManager.getRevokingStore().buildSession()) {
+      vote(21);
+      assertModes(3, 0);
+      apply(ALLOW_FN_DSA_512, 1);
+      apply(ALLOW_ML_DSA_44, 2);
+      fork.init(chainBaseManager);
+      vote(22);
+      assertModes(1, 2);
+    }
+    assertFalse(fork.pass(VERSION_4_8_3_PQ2));
+    assertModes(1, 0);
+    vote(21);
+    assertModes(3, 0);
+  }
+
+  @Test
+  public void onlyFnDsaInheritsLegacyTvmPermission() throws Exception {
+    apply(ALLOW_FN_DSA_512, 1);
+    apply(ALLOW_ML_DSA_44, 1);
+    assertModes(1, 1);
+    vote(21);
+    assertModes(3, 1);
+    apply(ALLOW_FN_DSA_512, 1);
+    vote(22);
+    fork.init(chainBaseManager);
+    vote(23);
+    assertModes(1, 1);
+  }
+
+  private void assertModes(long fn, long ml) {
+    Map<String, Long> params = wallet.getChainParameters().getChainParameterList().stream()
+        .collect(Collectors.toMap(ChainParameter::getKey, ChainParameter::getValue));
+    assertFalse(params.containsKey("getAllowTvmFnDsa512"));
+    assertFalse(params.containsKey("getAllowTvmMlDsa44"));
+    assertEquals(fn, params.get("getAllowFnDsa512").longValue());
+    assertEquals(ml, params.get("getAllowMlDsa44").longValue());
+
+    boolean fnNative = fn == 1 || fn == 3;
+    boolean mlNative = ml == 1 || ml == 3;
     assertEquals(fnNative, store.isPqSchemeAllowed(PQScheme.FN_DSA_512));
     assertEquals(mlNative, store.isPqSchemeAllowed(PQScheme.ML_DSA_44));
     assertEquals(fnNative || mlNative, store.isAnyPqSchemeAllowed());
+
+    boolean legacy = !fork.pass(VERSION_4_8_3_PQ2);
+    boolean fnTvm = legacy ? fn == 1 : fn == 2 || fn == 3;
+    boolean mlTvm = ml == 2 || ml == 3;
     ConfigLoader.load(StoreFactory.getInstance(), false);
     assertPrecompile(0x02000016, fnTvm);
     assertPrecompile(0x02000017, fnTvm);
     assertPrecompile(0x02000018, mlTvm);
     assertPrecompile(0x02000019, mlTvm);
     assertPrecompile(0x0200001a, fnTvm || mlTvm);
-    Map<String, Long> params = wallet.getChainParameters().getChainParameterList().stream()
-        .collect(Collectors.toMap(ChainParameter::getKey, ChainParameter::getValue));
-    assertEquals(fnNative ? 1L : 0L, params.get("getAllowFnDsa512").longValue());
-    assertEquals(fnTvm ? 1L : 0L, params.get("getAllowTvmFnDsa512").longValue());
-    assertEquals(mlNative ? 1L : 0L, params.get("getAllowMlDsa44").longValue());
-    assertEquals(mlTvm ? 1L : 0L, params.get("getAllowTvmMlDsa44").longValue());
   }
 
   private void assertPrecompile(int address, boolean enabled) {

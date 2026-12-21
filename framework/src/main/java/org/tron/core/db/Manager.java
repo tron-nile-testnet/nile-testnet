@@ -5,6 +5,7 @@ import static org.tron.common.math.Maths.max;
 import static org.tron.common.math.Maths.min;
 import static org.tron.common.utils.Commons.adjustBalance;
 import static org.tron.core.Constant.TRANSACTION_MAX_BYTE_SIZE;
+import static org.tron.core.config.Parameter.ForkBlockVersionEnum.VERSION_4_8_3_PQ2;
 import static org.tron.protos.Protocol.Transaction.Contract.ContractType.TransferContract;
 import static org.tron.protos.Protocol.Transaction.Result.contractResult.SUCCESS;
 
@@ -82,6 +83,7 @@ import org.tron.common.prometheus.MetricLabels;
 import org.tron.common.prometheus.Metrics;
 import org.tron.common.runtime.RuntimeImpl;
 import org.tron.common.utils.ByteArray;
+import org.tron.common.utils.ForkController;
 import org.tron.common.utils.JsonUtil;
 import org.tron.common.utils.Pair;
 import org.tron.common.utils.SessionOptional;
@@ -2207,7 +2209,15 @@ public class Manager {
     if (blockVersion > ChainConstant.BLOCK_VERSION) {
       logger.warn("Newer block version found: {}, YOU MUST UPGRADE java-tron!", blockVersion);
     }
-    chainBaseManager.getForkController().update(block);
+    ForkController fork = chainBaseManager.getForkController();
+    boolean pq2Active = fork.pass(VERSION_4_8_3_PQ2);
+    fork.update(block);
+
+    // Preserve Nile's existing FN-DSA permissions on the vote that activates PQ2.
+    if (!pq2Active && fork.pass(VERSION_4_8_3_PQ2)
+        && getDynamicPropertiesStore().getAllowFnDsa512() == 1L) {
+      getDynamicPropertiesStore().saveAllowFnDsa512(DynamicPropertiesStore.PQ_BOTH);
+    }
   }
 
   public long getSyncBeginNumber() {
