@@ -20,11 +20,13 @@ import org.tron.core.Constant;
 import org.tron.core.capsule.AccountCapsule;
 import org.tron.core.capsule.AssetIssueCapsule;
 import org.tron.core.capsule.TransactionCapsule;
+import org.tron.core.config.Parameter.ForkBlockVersionEnum;
 import org.tron.core.exception.AccountResourceInsufficientException;
 import org.tron.core.exception.ContractValidateException;
 import org.tron.core.exception.TooBigTransactionException;
 import org.tron.core.exception.TooBigTransactionResultException;
 import org.tron.protos.Protocol.PQAuthSig;
+import org.tron.protos.Protocol.Transaction;
 import org.tron.protos.Protocol.Transaction.Contract;
 import org.tron.protos.contract.AssetIssueContractOuterClass.TransferAssetContract;
 import org.tron.protos.contract.BalanceContract.TransferContract;
@@ -141,19 +143,7 @@ public class BandwidthProcessor extends ResourceProcessor {
       if (contractCreateNewAccount(contract)) {
         if (optimizeTxs) {
           long maxCreateAccountTxSize = dynamicPropertiesStore.getMaxCreateAccountTxSize();
-          int signatureCount = trx.getInstance().getSignatureCount();
-          long sigOverhead = signatureCount * PER_SIGN_LENGTH;
-
-          // PQAuthSig bytes are subtracted as signature overhead regardless of open or not
-          if (trx.getInstance().getPqAuthSigCount() > 0) {
-            long pqAuthSigBytes = 0L;
-            for (PQAuthSig pqAuthSig : trx.getInstance().getPqAuthSigList()) {
-              pqAuthSigBytes += PQSchemeRegistry.computePQAuthSigWireSize(pqAuthSig.getScheme());
-            }
-            sigOverhead += pqAuthSigBytes;
-          }
-          long createAccountBytesSize = trx.getInstance().toBuilder().clearRet()
-              .build().getSerializedSize() - sigOverhead;
+          long createAccountBytesSize = getCreateAccountTxSize(trx.getInstance());
           if (createAccountBytesSize > maxCreateAccountTxSize) {
             throw new TooBigTransactionException(String.format(
                 "Too big new account transaction, TxId %s, the size is %d bytes, maxTxSize %d",
@@ -187,6 +177,22 @@ public class BandwidthProcessor extends ResourceProcessor {
               "account [%s] has insufficient bandwidth[%d] and balance[%d] to create new account",
               StringUtil.encode58Check(address), bytesSize, fee));
     }
+  }
+
+  private long getCreateAccountTxSize(Transaction tx) {
+    Transaction.Builder builder = tx.toBuilder().clearRet();
+    long sigOverhead = (long) tx.getSignatureCount() * PER_SIGN_LENGTH;
+    if (tx.getPqAuthSigCount() > 0) {
+      if (chainBaseManager.getForkController().pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
+        builder.clearPqAuthSig();
+      } else {
+        // Replay pre-PQ2 blocks with the original maximum signature size deduction.
+        for (PQAuthSig sig : tx.getPqAuthSigList()) {
+          sigOverhead += PQSchemeRegistry.computePQAuthSigWireSize(sig.getScheme());
+        }
+      }
+    }
+    return builder.build().getSerializedSize() - sigOverhead;
   }
 
   private boolean useTransactionFee(AccountCapsule accountCapsule, long bytes,

@@ -6,6 +6,7 @@ import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
 import java.nio.charset.StandardCharsets;
 import java.time.ZonedDateTime;
+import java.util.Arrays;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.Assert;
 import org.junit.Before;
@@ -19,13 +20,16 @@ import org.tron.core.capsule.AccountCapsule;
 import org.tron.core.capsule.AssetIssueCapsule;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.capsule.TransactionResultCapsule;
+import org.tron.core.config.Parameter.ForkBlockVersionEnum;
 import org.tron.core.config.args.Args;
 import org.tron.core.db.BandwidthProcessor;
 import org.tron.core.db.TransactionTrace;
+import org.tron.core.db2.ISession;
 import org.tron.core.exception.AccountResourceInsufficientException;
 import org.tron.core.exception.ContractValidateException;
 import org.tron.core.exception.TooBigTransactionException;
 import org.tron.core.exception.TooBigTransactionResultException;
+import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.core.store.StoreFactory;
 import org.tron.protos.Protocol;
 import org.tron.protos.Protocol.AccountType;
@@ -885,6 +889,82 @@ public class BandwidthProcessorTest extends BaseTest {
     long netLimitV2 = processor
             .calculateGlobalNetLimitV2(accountCapsule.getAllFrozenBalanceForBandwidth());
     Assert.assertTrue(netLimitV2 > 0);
+  }
+
+  @Test
+  public void shortFnDsaSignatureUsesExactCreateAccountSizeAfterPq2() throws Exception {
+    ForkBlockVersionEnum pq2 = ForkBlockVersionEnum.VERSION_4_8_3_PQ2;
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    try (ISession session = dbManager.getRevokingStore().buildSession(true)) {
+      long timestamp = pq2.getHardForkTime() + store.getMaintenanceTimeInterval();
+      store.saveLatestBlockHeaderTimestamp(timestamp);
+      store.saveConsensusLogicOptimization(1);
+      store.saveTotalNetWeight(10_000_000L);
+      store.saveCreateNewAccountBandwidthRate(2);
+      byte[] votes = new byte[27];
+      Arrays.fill(votes, 0, 21, (byte) 1);
+      store.statsByVersion(pq2.getValue(), votes);
+      Assert.assertFalse(chainBaseManager.getForkController().pass(pq2));
+
+      FNDSA512 signer = new FNDSA512();
+      ByteString owner = ByteString.copyFrom(signer.getAddress());
+      AccountCapsule payer = new AccountCapsule(ByteString.copyFromUtf8("payer"), owner,
+          AccountType.Normal, 10_000_000L);
+      payer.setFrozenForBandwidth(100_000_000L, timestamp + 86_400_000L);
+      chainBaseManager.getAccountStore().put(owner.toByteArray(), payer);
+      chainBaseManager.getAccountStore().delete(ByteArray.fromHexString(TO_ADDRESS));
+      TransferContract transfer = TransferContract.newBuilder().setOwnerAddress(owner)
+          .setToAddress(ByteString.copyFrom(ByteArray.fromHexString(TO_ADDRESS)))
+          .setAmount(100L).build();
+      TransactionCapsule base = new TransactionCapsule(transfer,
+          chainBaseManager.getAccountStore());
+      Transaction signed = base.getInstance().toBuilder()
+          .addPqAuthSig(shortFnDsaSignature(signer, base.getTransactionId().getBytes())).build();
+      TransactionCapsule tx = new TransactionCapsule(signed);
+      tx.setInBlock(true);
+      long cap = base.getSerializedSize();
+      long expectedUsage = (signed.getSerializedSize()
+          + (store.supportVM() ? Constant.MAX_RESULT_SIZE_IN_TX : 0)) * 2L;
+      store.saveMaxCreateAccountTxSize(cap - 1);
+      Assert.assertEquals(expectedUsage, consumeCreation(tx));
+
+      votes[21] = 1;
+      store.statsByVersion(pq2.getValue(), votes);
+      Assert.assertTrue(chainBaseManager.getForkController().pass(pq2));
+      assertThrows(TooBigTransactionException.class, () -> consumeCreation(tx));
+      tx.setInBlock(false);
+      assertThrows(TooBigTransactionException.class, () -> consumeCreation(tx));
+      store.saveMaxCreateAccountTxSize(cap);
+      Assert.assertEquals(expectedUsage, consumeCreation(tx));
+
+      // Legacy signatures still count their protobuf tag and length towards the cap.
+      TransactionCapsule mixed = new TransactionCapsule(signed.toBuilder()
+          .addSignature(ByteString.copyFrom(new byte[Constant.PER_SIGN_LENGTH])).build());
+      store.saveMaxCreateAccountTxSize(cap + 1);
+      assertThrows(TooBigTransactionException.class, () -> consumeCreation(mixed));
+      store.saveMaxCreateAccountTxSize(cap + 2);
+      consumeCreation(mixed);
+    }
+  }
+
+  private Protocol.PQAuthSig shortFnDsaSignature(FNDSA512 signer, byte[] hash) {
+    for (int i = 0; i < 32; i++) {
+      byte[] signature = signer.sign(hash);
+      if (signature.length < FNDSA512.SIGNATURE_MAX_LENGTH) {
+        Assert.assertTrue(signer.verify(hash, signature));
+        return Protocol.PQAuthSig.newBuilder().setScheme(signer.getScheme())
+            .setPublicKey(ByteString.copyFrom(signer.getPublicKey()))
+            .setSignature(ByteString.copyFrom(signature)).build();
+      }
+    }
+    throw new AssertionError("Expected an FN-DSA signature shorter than the maximum");
+  }
+
+  private long consumeCreation(TransactionCapsule tx) throws Exception {
+    TransactionTrace trace = new TransactionTrace(tx, StoreFactory.getInstance(),
+        new RuntimeImpl());
+    new BandwidthProcessor(chainBaseManager).consume(tx, trace);
+    return trace.getReceipt().getNetUsage();
   }
 
   @Test
