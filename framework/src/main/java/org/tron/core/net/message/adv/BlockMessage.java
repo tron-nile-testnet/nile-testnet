@@ -1,5 +1,9 @@
 package org.tron.core.net.message.adv;
 
+import static org.tron.core.Constant.MIN_TRANSACTION_SIZE;
+import static org.tron.core.Constant.ONE_THOUSAND;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
+
 import com.google.protobuf.CodedInputStream;
 import com.google.protobuf.WireFormat;
 import java.io.IOException;
@@ -17,6 +21,12 @@ import org.tron.protos.Protocol.Block;
 
 public class BlockMessage extends TronMessage {
 
+  // What a BLOCK_SIZE block can hold: every accepted transaction is at least
+  // MIN_TRANSACTION_SIZE bytes, and header and repeated-field overhead only make this upper
+  // bound more conservative. It does not follow the block size limit, so a larger limit does
+  // not let a peer make a node parse more transactions per block.
+  private static final int MAX_TRANSACTION_COUNT =
+      (BLOCK_SIZE + ONE_THOUSAND) / MIN_TRANSACTION_SIZE;
   private static final int TRANSACTIONS_TAG = (Block.TRANSACTIONS_FIELD_NUMBER << 3)
       | WireFormat.WIRETYPE_LENGTH_DELIMITED;
 
@@ -37,12 +47,11 @@ public class BlockMessage extends TronMessage {
     if (data.length > BlockSizeLimit.getMaxBlockMessageSize()) {
       throw new P2pException(TypeEnum.BAD_MESSAGE, "block size over limit");
     }
-    int maxTransactionCount = BlockSizeLimit.getMaxTransactionCount();
     CodedInputStream input = CodedInputStream.newInstance(data);
     int transactionCount = 0;
     int tag;
     while ((tag = input.readTag()) != 0) {
-      if (tag == TRANSACTIONS_TAG && ++transactionCount > maxTransactionCount) {
+      if (tag == TRANSACTIONS_TAG && ++transactionCount > MAX_TRANSACTION_COUNT) {
         throw new P2pException(TypeEnum.BAD_MESSAGE, "block transaction count over limit");
       }
       // Skip each field without constructing transactions, bytes or unknown-field objects.

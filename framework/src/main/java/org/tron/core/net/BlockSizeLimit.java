@@ -1,6 +1,5 @@
 package org.tron.core.net;
 
-import static org.tron.core.Constant.MIN_TRANSACTION_SIZE;
 import static org.tron.core.Constant.ONE_THOUSAND;
 import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.core.config.Parameter.NetConstants.MAX_BLOCK_FETCH_PER_PEER;
@@ -43,15 +42,6 @@ public final class BlockSizeLimit {
   /** Largest block message accepted from the network; 1,000 bytes cover the header. */
   public static int getMaxBlockMessageSize() {
     return (int) (maxBlockSize + ONE_THOUSAND);
-  }
-
-  /**
-   * Transaction count bound for a block message. Every accepted transaction is at least
-   * MIN_TRANSACTION_SIZE bytes; header and repeated-field overhead only make it more
-   * conservative.
-   */
-  public static int getMaxTransactionCount() {
-    return getMaxBlockMessageSize() / MIN_TRANSACTION_SIZE;
   }
 
   /** The p2p default frame limit, raised when a block message no longer fits in it. */

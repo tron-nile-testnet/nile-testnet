@@ -39,7 +39,6 @@ public class BlockSizeLimitTest {
     BlockSizeLimit.update(BLOCK_SIZE);
 
     assertEquals(2_001_000, BlockSizeLimit.getMaxBlockMessageSize());
-    assertEquals(25_012, BlockSizeLimit.getMaxTransactionCount());
     assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getMaxMessageLength());
     assertEquals(100, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(500, BlockSizeLimit.getMaxPendingBlocks(500));

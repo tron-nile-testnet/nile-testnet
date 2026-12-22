@@ -6,6 +6,8 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
+import static org.tron.core.config.Parameter.ChainConstant.MAX_BLOCK_SIZE_LIMIT;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.CodedOutputStream;
@@ -31,7 +33,7 @@ public class BlockMessageTest {
 
   private static final int MAX_BLOCK_MESSAGE_SIZE = BlockSizeLimit.getMaxBlockMessageSize();
 
-  private static final int MAX_TRANSACTION_COUNT = BlockSizeLimit.getMaxTransactionCount();
+  private static final int MAX_TRANSACTION_COUNT = 25_012;
 
   private static Block sampleBlock() {
     return Block.newBuilder().setBlockHeader(BlockHeader.newBuilder()
@@ -143,6 +145,22 @@ public class BlockMessageTest {
         assertEquals("block transaction count over limit", exception.getMessage());
         assertTrue(capsules.constructed().isEmpty());
       }
+    }
+  }
+
+  @Test
+  public void transactionCountLimitDoesNotFollowTheBlockSizeLimit() throws Exception {
+    BlockSizeLimit.update(MAX_BLOCK_SIZE_LIMIT);
+    try (MockedStatic<Message> messages = mockStatic(Message.class, CALLS_REAL_METHODS)) {
+      messages.when(Message::isFilter).thenReturn(false);
+      BlockMessage message = new BlockMessage(emptyTransactions(MAX_TRANSACTION_COUNT));
+      assertEquals(MAX_TRANSACTION_COUNT,
+          message.getBlockCapsule().getInstance().getTransactionsCount());
+      P2pException exception = assertThrows(P2pException.class,
+          () -> new BlockMessage(emptyTransactions(MAX_TRANSACTION_COUNT + 1)));
+      assertEquals("block transaction count over limit", exception.getMessage());
+    } finally {
+      BlockSizeLimit.update(BLOCK_SIZE);
     }
   }
 
