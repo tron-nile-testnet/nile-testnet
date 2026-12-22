@@ -2081,10 +2081,16 @@ public class ManagerTest extends BaseMethodTest {
       synchronized (dbManager) {
         // Produced and pushed here, as BlockHandleImpl.produce does.
         dbManager.pushBlock(dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE));
-        next = dbManager.generateBlock(miner, time + 6000, Long.MAX_VALUE);
+        Assert.assertEquals(5_000_000L, store.getMaxBlockSize());
+        Assert.assertEquals(5_001_000, BlockSizeLimit.getMaxBlockMessageSize());
+
+        // Lowering the value leaves the network limit at the highest one.
+        store.saveMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
+        dbManager.pushBlock(dbManager.generateBlock(miner, time + 6000, Long.MAX_VALUE));
+        Assert.assertEquals(Parameter.ChainConstant.BLOCK_SIZE, store.getMaxBlockSize());
+        Assert.assertEquals(5_001_000, BlockSizeLimit.getMaxBlockMessageSize());
+        next = dbManager.generateBlock(miner, time + 9000, Long.MAX_VALUE);
       }
-      Assert.assertEquals(5_000_000L, store.getMaxBlockSize());
-      Assert.assertEquals(5_001_000, BlockSizeLimit.getMaxBlockMessageSize());
 
       // A failed refresh is logged and does not fail the block that was applied.
       P2pConfig failing = mock(P2pConfig.class);

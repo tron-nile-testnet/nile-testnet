@@ -35,10 +35,11 @@ public class BlockRangeLimitServletTest extends BaseTest {
   @After
   public void tearDown() {
     chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(BLOCK_SIZE);
+    chainBaseManager.getDynamicPropertiesStore().delete("HIGHEST_MAX_BLOCK_SIZE".getBytes());
   }
 
   @Test
-  public void rangeLimitFollowsTheBlockSizeLimitInEffect() throws Exception {
+  public void rangeLimitFollowsTheHighestBlockSizeLimit() throws Exception {
     Assert.assertEquals(100, wallet.getBlockRangeLimit());
     // The genesis block is the only block, so an accepted query always returns it.
     Assert.assertTrue(limitNext(0, 100).contains("block"));
@@ -55,6 +56,12 @@ public class BlockRangeLimitServletTest extends BaseTest {
 
     chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(MAX_BLOCK_SIZE_LIMIT);
     Assert.assertEquals(10, wallet.getBlockRangeLimit());
+
+    // Blocks from before the value was lowered can still be queried.
+    chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(BLOCK_SIZE);
+    Assert.assertEquals(10, wallet.getBlockRangeLimit());
+    Assert.assertTrue(limitNext(0, 10).contains("block"));
+    Assert.assertEquals("{}", limitNext(0, 11));
   }
 
   private String limitNext(long startNum, long endNum) throws UnsupportedEncodingException {

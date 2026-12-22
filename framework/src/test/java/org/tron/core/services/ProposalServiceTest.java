@@ -216,14 +216,34 @@ public class ProposalServiceTest extends BaseTest {
 
   @Test
   public void testProcessMaxBlockSize() {
-    Assert.assertEquals(BLOCK_SIZE, dbManager.getDynamicPropertiesStore().getMaxBlockSize());
+    DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
+    Assert.assertEquals(BLOCK_SIZE, store.getMaxBlockSize());
+    Assert.assertEquals(BLOCK_SIZE, store.getHighestMaxBlockSize());
+    try {
+      processMaxBlockSize(10_000_000L);
+      Assert.assertEquals(10_000_000L, store.getMaxBlockSize());
+      Assert.assertEquals(10_000_000L, store.getHighestMaxBlockSize());
 
+      // Lowering the value keeps the highest one.
+      processMaxBlockSize(5_000_000L);
+      Assert.assertEquals(5_000_000L, store.getMaxBlockSize());
+      Assert.assertEquals(10_000_000L, store.getHighestMaxBlockSize());
+
+      // With no highest value stored, the value being replaced counts.
+      store.delete("HIGHEST_MAX_BLOCK_SIZE".getBytes());
+      processMaxBlockSize(BLOCK_SIZE);
+      Assert.assertEquals(BLOCK_SIZE, store.getMaxBlockSize());
+      Assert.assertEquals(5_000_000L, store.getHighestMaxBlockSize());
+    } finally {
+      store.saveMaxBlockSize(BLOCK_SIZE);
+      store.delete("HIGHEST_MAX_BLOCK_SIZE".getBytes());
+    }
+  }
+
+  private void processMaxBlockSize(long value) {
     Proposal proposal = Proposal.newBuilder()
-        .putParameters(MAX_BLOCK_SIZE.getCode(), 5_000_000L).build();
+        .putParameters(MAX_BLOCK_SIZE.getCode(), value).build();
     Assert.assertTrue(ProposalService.process(dbManager, new ProposalCapsule(proposal)));
-    Assert.assertEquals(5_000_000L, dbManager.getDynamicPropertiesStore().getMaxBlockSize());
-
-    dbManager.getDynamicPropertiesStore().saveMaxBlockSize(BLOCK_SIZE);
   }
 
   @Test

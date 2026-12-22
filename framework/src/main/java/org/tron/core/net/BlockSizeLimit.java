@@ -10,9 +10,9 @@ import org.tron.p2p.P2pConfig;
 import org.tron.p2p.base.Parameter;
 
 /**
- * The MAX_BLOCK_SIZE value of the head state, as the network layer applies it, and the network
- * sizes derived from it. Manager updates it at startup and after every block that changes the
- * head.
+ * The highest MAX_BLOCK_SIZE value of the head state, as the network layer applies it, and the
+ * network sizes derived from it. Manager updates it at startup and after every block that
+ * changes the head.
  *
  * <p>Each derived size equals its fixed default at BLOCK_SIZE. Block counts shrink in
  * proportion as the limit grows, so the bytes they cover stay the same.

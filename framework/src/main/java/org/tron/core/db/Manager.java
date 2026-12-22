@@ -1498,15 +1498,15 @@ public class Manager {
   }
 
   /**
-   * Applies the MAX_BLOCK_SIZE value of the head state to the network layer: at startup and
-   * after every block that changes the head, whether it came from a peer or was produced here.
-   * A block is packed and checked against the value in effect before it, so the maintenance
-   * block that applies a new value still fits the old one. A failure is logged and never fails
-   * an applied block; the next block retries.
+   * Applies the highest MAX_BLOCK_SIZE value of the head state to the network layer: at startup
+   * and after every block that changes the head, whether it came from a peer or was produced
+   * here. A block is packed and checked against the value in effect before it, so the
+   * maintenance block that raises the value still fits the old one. A failure is logged and
+   * never fails an applied block; the next block retries.
    */
   private void refreshBlockSizeLimit() {
     try {
-      BlockSizeLimit.update(getDynamicPropertiesStore().getMaxBlockSize());
+      BlockSizeLimit.update(getDynamicPropertiesStore().getHighestMaxBlockSize());
     } catch (RuntimeException e) {
       logger.error("Refresh block size limit failed", e);
     }

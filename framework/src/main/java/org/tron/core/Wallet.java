@@ -2107,16 +2107,16 @@ public class Wallet {
   }
 
   /**
-   * Most blocks one range block query may cover under the block size limit in effect; fewer
-   * as the limit grows, so a response covers the same bytes.
+   * Most blocks one range block query may cover; fewer as the highest block size limit grows,
+   * so a response covers the same bytes.
    */
   public long getBlockRangeLimit() {
     return scaleByMaxBlockSize(BLOCK_RANGE_LIMIT);
   }
 
   /**
-   * Most blocks one shielded note scan may cover under the block size limit in effect; fewer
-   * as the limit grows, since a scan holds all its blocks in memory at once.
+   * Most blocks one shielded note scan may cover; fewer as the highest block size limit grows,
+   * since a scan holds all its blocks in memory at once.
    */
   public long getShieldedScanRangeLimit() {
     return scaleByMaxBlockSize(SHIELDED_SCAN_RANGE_LIMIT);
@@ -2132,7 +2132,7 @@ public class Wallet {
 
   private long scaleByMaxBlockSize(long blocks) {
     return BlockSizeLimit.scaleByBlockSize(blocks,
-        chainBaseManager.getDynamicPropertiesStore().getMaxBlockSize());
+        chainBaseManager.getDynamicPropertiesStore().getHighestMaxBlockSize());
   }
 
   public BlockList getBlocksByLimitNext(long number, long limit) {

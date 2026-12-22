@@ -295,11 +295,11 @@ public class SolidityNodeTest extends BaseTest {
   }
 
   /**
-   * getBlockByNum() accepts a block of at most the MAX_BLOCK_SIZE value this node has applied
-   * plus 1,000 bytes.
+   * getBlockByNum() accepts a block of at most the highest MAX_BLOCK_SIZE value this node has
+   * applied plus 1,000 bytes.
    */
   @Test(timeout = 6000)
-  public void testGetBlockByNumFollowsTheBlockSizeInEffect() throws Exception {
+  public void testGetBlockByNumFollowsTheHighestBlockSize() throws Exception {
     Method m = SolidityNode.class.getDeclaredMethod("getBlockByNum", long.class);
     m.setAccessible(true);
     Field clientField = getField("databaseGrpcClient");
@@ -316,8 +316,13 @@ public class SolidityNodeTest extends BaseTest {
       store.saveMaxBlockSize(5_000_000L);
       m.invoke(solidityNode, 11L);
       Mockito.verify(mockClient).getBlock(11L, 5_001_000);
+
+      store.saveMaxBlockSize(BLOCK_SIZE);
+      m.invoke(solidityNode, 11L);
+      Mockito.verify(mockClient, Mockito.times(2)).getBlock(11L, 5_001_000);
     } finally {
       store.saveMaxBlockSize(BLOCK_SIZE);
+      store.delete("HIGHEST_MAX_BLOCK_SIZE".getBytes());
       clientField.set(solidityNode, orig);
     }
   }

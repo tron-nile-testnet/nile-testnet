@@ -198,11 +198,12 @@ public class SolidityNode implements ApplicationListener<ContextClosedEvent> {
     throw new RuntimeException("SolidityNode is closing.");
   }
 
-  // A block is at most the MAX_BLOCK_SIZE value of this node's state plus 1,000 bytes, the bound
-  // the network layer applies. A block fetched ahead of the maintenance block that raises the
-  // value is retried until this node has processed that block.
+  // A block is at most the highest MAX_BLOCK_SIZE value of this node's state plus 1,000 bytes,
+  // the bound the network layer applies. A block fetched ahead of the maintenance block that
+  // raises the value is retried until this node has processed that block.
   private int getMaxBlockMessageSize() {
-    return (int) (chainBaseManager.getDynamicPropertiesStore().getMaxBlockSize() + ONE_THOUSAND);
+    return (int) (chainBaseManager.getDynamicPropertiesStore().getHighestMaxBlockSize()
+        + ONE_THOUSAND);
   }
 
   private long getLastSolidityBlockNum() {

@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
+import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.Sha256Hash;
@@ -271,6 +272,8 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
   private static final byte[] ALLOW_ML_DSA_44 = "ALLOW_ML_DSA_44".getBytes();
 
   private static final byte[] MAX_BLOCK_SIZE = "MAX_BLOCK_SIZE".getBytes();
+
+  private static final byte[] HIGHEST_MAX_BLOCK_SIZE = "HIGHEST_MAX_BLOCK_SIZE".getBytes();
 
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
@@ -3172,7 +3175,22 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
         .orElse((long) BLOCK_SIZE);
   }
 
+  /**
+   * Returns the highest block size limit ever in effect. Blocks packed before the limit is
+   * lowered can still arrive on a fork and are still queried, so receiving blocks and querying
+   * history follow this value; only packing follows the current one.
+   */
+  public long getHighestMaxBlockSize() {
+    return Optional.ofNullable(getUnchecked(HIGHEST_MAX_BLOCK_SIZE))
+        .map(BytesCapsule::getData)
+        .map(ByteArray::toLong)
+        .orElseGet(this::getMaxBlockSize);
+  }
+
   public void saveMaxBlockSize(long value) {
+    // Read before the current value is overwritten: the getter falls back to it.
+    long highest = StrictMathWrapper.max(getHighestMaxBlockSize(), value);
+    this.put(HIGHEST_MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(highest)));
     this.put(MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(value)));
   }
 
