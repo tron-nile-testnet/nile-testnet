@@ -4,6 +4,7 @@ import static org.tron.core.Constant.CREATE_ACCOUNT_TRANSACTION_MAX_BYTE_SIZE;
 import static org.tron.core.Constant.CREATE_ACCOUNT_TRANSACTION_MIN_BYTE_SIZE;
 import static org.tron.core.Constant.DYNAMIC_ENERGY_INCREASE_FACTOR_RANGE;
 import static org.tron.core.Constant.DYNAMIC_ENERGY_MAX_FACTOR_RANGE;
+import static org.tron.core.Constant.MAX_PQ_SIGNATURE_BANDWIDTH_FACTOR;
 import static org.tron.core.Constant.MAX_PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.Constant.MIN_PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.config.Parameter.ChainConstant.ONE_YEAR_BLOCK_NUMBERS;
@@ -983,6 +984,23 @@ public class ProposalUtil {
         }
         break;
       }
+      case PQ_SIGNATURE_BANDWIDTH_FACTOR: {
+        if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
+          throw new ContractValidateException(
+              "Bad chain parameter id [PQ_SIGNATURE_BANDWIDTH_FACTOR]");
+        }
+        if (value < 0 || value > MAX_PQ_SIGNATURE_BANDWIDTH_FACTOR) {
+          throw new ContractValidateException(
+              "This value[PQ_SIGNATURE_BANDWIDTH_FACTOR] must be in [0, "
+                  + MAX_PQ_SIGNATURE_BANDWIDTH_FACTOR + "]");
+        }
+        if (dynamicPropertiesStore.getPqSignatureBandwidthFactor() == value) {
+          throw new ContractValidateException(
+              "[PQ_SIGNATURE_BANDWIDTH_FACTOR] has been set to " + value
+                  + ", no need to propose again");
+        }
+        break;
+      }
       case ALLOW_OPTIMIZE_TVM_STORAGE: {
         if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_2_3_PQ1)) {
           throw new ContractValidateException(
@@ -1170,7 +1188,8 @@ public class ProposalUtil {
     ALLOW_TVM_VOTE_POWER_OPTIMIZATION(103), // 0, 1
     ALLOW_TVM_RESOURCE_OPTIMIZATION(104), // 0, 1
     ALLOW_FN_DSA_512(1000), // 0, 1
-    ALLOW_ML_DSA_44(1001); // 0, 1
+    ALLOW_ML_DSA_44(1001), // 0, 1
+    PQ_SIGNATURE_BANDWIDTH_FACTOR(1005); // [0, 100_000], 100 = 1x
     private long code;
 
     ProposalType(long code) {

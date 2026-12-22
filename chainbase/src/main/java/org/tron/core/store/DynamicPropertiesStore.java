@@ -3,6 +3,7 @@ package org.tron.core.store;
 import static org.tron.common.math.Maths.max;
 import static org.tron.core.Constant.MAX_PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.Constant.MIN_PROPOSAL_EXPIRE_TIME;
+import static org.tron.core.Constant.PQ_SIGNATURE_BANDWIDTH_FACTOR_SCALE;
 import static org.tron.core.config.Parameter.ChainConstant.BLOCK_PRODUCED_INTERVAL;
 import static org.tron.core.config.Parameter.ChainConstant.DELEGATE_PERIOD;
 
@@ -268,6 +269,9 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
   private static final byte[] ALLOW_FN_DSA_512 = "ALLOW_FN_DSA_512".getBytes();
 
   private static final byte[] ALLOW_ML_DSA_44 = "ALLOW_ML_DSA_44".getBytes();
+
+  private static final byte[] PQ_SIGNATURE_BANDWIDTH_FACTOR =
+      "PQ_SIGNATURE_BANDWIDTH_FACTOR".getBytes();
 
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
@@ -3129,6 +3133,17 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
         .map(BytesCapsule::getData)
         .map(ByteArray::toLong)
         .orElse(0L);
+  }
+
+  public long getPqSignatureBandwidthFactor() {
+    return Optional.ofNullable(getUnchecked(PQ_SIGNATURE_BANDWIDTH_FACTOR))
+        .map(BytesCapsule::getData)
+        .map(ByteArray::toLong)
+        .orElse(PQ_SIGNATURE_BANDWIDTH_FACTOR_SCALE);
+  }
+
+  public void savePqSignatureBandwidthFactor(long value) {
+    put(PQ_SIGNATURE_BANDWIDTH_FACTOR, new BytesCapsule(ByteArray.fromLong(value)));
   }
 
   public long getAllowFnDsa512() {

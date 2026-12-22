@@ -25,6 +25,10 @@ public class Constant {
   public static final int MAX_PER_SIGN_LENGTH = 68;
   public static final long MAX_CONTRACT_RESULT_SIZE = 2L;
 
+  // PQ signature bandwidth as a percentage (100 = 1x).
+  public static final long PQ_SIGNATURE_BANDWIDTH_FACTOR_SCALE = 100L;
+  public static final long MAX_PQ_SIGNATURE_BANDWIDTH_FACTOR = 100_000L;
+
   // Smart contract / Energy
   public static final long SUN_PER_ENERGY = 100; // 1 us = 100 SUN = 100 * 10^-6 TRX
   public static final long ENERGY_LIMIT_IN_CONSTANT_TX = 3_000_000L; // ref: 1 us = 1 energy

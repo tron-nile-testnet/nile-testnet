@@ -1667,4 +1667,19 @@ public class WalletTest extends BaseTest {
     Assert.assertTrue(rejected.getResult().getMessage().contains("too many signatures"));
     assertEquals(0, rejected.getApprovedListCount());
   }
+
+  @Test
+  public void testPqSignatureBandwidthFactorInChainParameters() {
+    DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
+    long previous = store.getPqSignatureBandwidthFactor();
+    try {
+      for (long value : new long[]{100, 0, 101, 100_000}) {
+        store.savePqSignatureBandwidthFactor(value);
+        Assert.assertTrue(wallet.getChainParameters().getChainParameterList().stream().anyMatch(
+            p -> "getPqSignatureBandwidthFactor".equals(p.getKey()) && p.getValue() == value));
+      }
+    } finally {
+      store.savePqSignatureBandwidthFactor(previous);
+    }
+  }
 }

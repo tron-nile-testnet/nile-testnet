@@ -6,6 +6,8 @@ import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
 import java.nio.charset.StandardCharsets;
 import java.time.ZonedDateTime;
+import java.util.Arrays;
+import java.util.Collections;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.Assert;
 import org.junit.Before;
@@ -13,22 +15,30 @@ import org.junit.Test;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
 import org.tron.common.crypto.pqc.FNDSA512;
+import org.tron.common.crypto.pqc.MLDSA44;
+import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.runtime.RuntimeImpl;
 import org.tron.common.utils.ByteArray;
 import org.tron.core.capsule.AccountCapsule;
 import org.tron.core.capsule.AssetIssueCapsule;
+import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.capsule.TransactionResultCapsule;
+import org.tron.core.config.Parameter.ForkBlockVersionEnum;
 import org.tron.core.config.args.Args;
 import org.tron.core.db.BandwidthProcessor;
 import org.tron.core.db.TransactionTrace;
+import org.tron.core.db2.ISession;
 import org.tron.core.exception.AccountResourceInsufficientException;
 import org.tron.core.exception.ContractValidateException;
 import org.tron.core.exception.TooBigTransactionException;
 import org.tron.core.exception.TooBigTransactionResultException;
+import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.core.store.StoreFactory;
 import org.tron.protos.Protocol;
 import org.tron.protos.Protocol.AccountType;
+import org.tron.protos.Protocol.PQAuthSig;
+import org.tron.protos.Protocol.PQScheme;
 import org.tron.protos.Protocol.Transaction;
 import org.tron.protos.Protocol.Transaction.Contract;
 import org.tron.protos.Protocol.Transaction.Contract.ContractType;
@@ -41,6 +51,7 @@ import org.tron.protos.contract.BalanceContract.TransferContract;
 @Slf4j
 public class BandwidthProcessorTest extends BaseTest {
 
+  private static final ForkBlockVersionEnum PQ2 = ForkBlockVersionEnum.VERSION_4_8_3_PQ2;
   private static final String ASSET_NAME;
   private static final String ASSET_NAME_V2;
   private static final String OWNER_ADDRESS;
@@ -209,19 +220,11 @@ public class BandwidthProcessorTest extends BaseTest {
   @Test
   public void testCreateNewAccount() throws Exception {
     BandwidthProcessor processor = new BandwidthProcessor(chainBaseManager);
-    TransferAssetContract transferAssetContract = getTransferAssetContract();
-    TransactionCapsule trx = new TransactionCapsule(transferAssetContract);
-
     String NOT_EXISTS_ADDRESS =
         Wallet.getAddressPreFixString() + "008794500882809695a8a687866e76d4271a1abc";
-    transferAssetContract = transferAssetContract.toBuilder()
+    TransferAssetContract transferAssetContract = getTransferAssetContract().toBuilder()
         .setToAddress(ByteString.copyFrom(ByteArray.fromHexString(NOT_EXISTS_ADDRESS))).build();
-
-    org.tron.protos.Protocol.Transaction.Contract contract =
-        org.tron.protos.Protocol.Transaction.Contract
-            .newBuilder()
-            .setType(Protocol.Transaction.Contract.ContractType.TransferAssetContract).setParameter(
-            Any.pack(transferAssetContract)).build();
+    TransactionCapsule trx = new TransactionCapsule(transferAssetContract);
 
     chainBaseManager.getDynamicPropertiesStore().saveLatestBlockHeaderTimestamp(1526647838000L);
     chainBaseManager.getDynamicPropertiesStore()
@@ -230,12 +233,15 @@ public class BandwidthProcessorTest extends BaseTest {
     AccountCapsule ownerCapsule = chainBaseManager.getAccountStore()
         .get(ByteArray.fromHexString(OWNER_ADDRESS));
     ownerCapsule.setFrozen(10_000_000L, 0L);
+    chainBaseManager.getAccountStore().put(ownerCapsule.createDbKey(), ownerCapsule);
 
-    Assert.assertEquals(true, processor.contractCreateNewAccount(contract));
-    long bytes = trx.getSerializedSize();
+    Assert.assertTrue(processor.contractCreateNewAccount(trx.getInstance().getRawData()
+        .getContract(0)));
+    long bytes = trx.getSerializedSize() + (chainBaseManager.getDynamicPropertiesStore().supportVM()
+        ? Constant.MAX_RESULT_SIZE_IN_TX : 0);
     TransactionTrace trace = new TransactionTrace(trx, StoreFactory
         .getInstance(), new RuntimeImpl());
-    processor.consumeBandwidthForCreateNewAccount(ownerCapsule, bytes, 1526647838000L, trace);
+    processor.consume(trx, trace);
 
     AccountCapsule ownerCapsuleNew = chainBaseManager.getAccountStore()
         .get(ByteArray.fromHexString(OWNER_ADDRESS));
@@ -995,6 +1001,334 @@ public class BandwidthProcessorTest extends BaseTest {
     } finally {
       chainBaseManager.getAccountStore().delete(ByteArray.fromHexString(OWNER_ADDRESS));
       chainBaseManager.getAccountStore().delete(ByteArray.fromHexString(TO_ADDRESS));
+    }
+  }
+
+  private void setPq2Votes(int votes) {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    store.saveLatestBlockHeaderTimestamp(
+        PQ2.getHardForkTime() + store.getMaintenanceTimeInterval());
+    byte[] stats = new byte[27];
+    Arrays.fill(stats, 0, votes, (byte) 1);
+    store.statsByVersion(PQ2.getValue(), stats);
+  }
+
+  private void activatePq2() {
+    setPq2Votes(22);
+    Assert.assertTrue(chainBaseManager.getForkController().pass(PQ2));
+  }
+
+  private TransactionCapsule transferWithSignatures(PQScheme scheme, boolean legacySignature) {
+    TransferContract transfer = TransferContract.newBuilder()
+        .setOwnerAddress(ByteString.copyFrom(ByteArray.fromHexString(OWNER_ADDRESS)))
+        .setToAddress(ByteString.copyFrom(ByteArray.fromHexString(TO_ADDRESS)))
+        .setAmount(1).build();
+    Transaction.Builder tx = Transaction.newBuilder().setRawData(raw.newBuilder()
+        .addContract(Contract.newBuilder().setType(ContractType.TransferContract)
+            .setParameter(Any.pack(transfer))));
+    if (legacySignature) {
+      tx.addSignature(ByteString.copyFrom(new byte[65]));
+    }
+    if (scheme != null) {
+      byte[] signature = new byte[PQSchemeRegistry.getSignatureLength(scheme)];
+      tx.addPqAuthSig(PQAuthSig.newBuilder().setScheme(scheme)
+          .setPublicKey(ByteString.copyFrom(new byte[PQSchemeRegistry.getPublicKeyLength(scheme)]))
+          .setSignature(ByteString.copyFrom(signature)));
+    }
+    return new TransactionCapsule(tx.build());
+  }
+
+  private long bandwidthBytes(TransactionCapsule tx) {
+    return tx.getSerializedSize() + (chainBaseManager.getDynamicPropertiesStore().supportVM()
+        ? Constant.MAX_RESULT_SIZE_IN_TX : 0);
+  }
+
+  private TransactionTrace chargeBandwidth(TransactionCapsule tx) throws Exception {
+    TransactionTrace trace = new TransactionTrace(tx, StoreFactory.getInstance(),
+        new RuntimeImpl());
+    dbManager.consumeBandwidth(tx, trace);
+    return trace;
+  }
+
+  private void prepareNewAccountFee(long balance) {
+    // Keep the block timestamp fixed while crossing the 80% witness threshold.
+    setPq2Votes(21);
+    chainBaseManager.getAccountStore().delete(ByteArray.fromHexString(TO_ADDRESS));
+    byte[] owner = ByteArray.fromHexString(OWNER_ADDRESS);
+    AccountCapsule payer = chainBaseManager.getAccountStore().get(owner);
+    payer.setBalance(balance);
+    chainBaseManager.getAccountStore().put(owner, payer);
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    store.saveAllowBlackHoleOptimization(1);
+    store.saveCreateAccountFee(200);
+    store.saveTransactionFee(3);
+    store.saveCreateNewAccountBandwidthRate(2);
+  }
+
+  @Test
+  public void pqNewAccountFeeUsesCurrentChainStateAndRollsBack() throws Exception {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    byte[] owner = ByteArray.fromHexString(OWNER_ADDRESS);
+    try (ISession setup = dbManager.getRevokingStore().buildSession(true)) {
+      prepareNewAccountFee(1_000_000);
+      TransactionCapsule tx = transferWithSignatures(PQScheme.FN_DSA_512, false);
+      Assert.assertFalse(chainBaseManager.getForkController().pass(PQ2));
+      Assert.assertEquals(200, chargeBandwidth(tx).getReceipt().getNetFee());
+      long balance = chainBaseManager.getAccountStore().get(owner).getBalance();
+      long total = store.getTotalCreateAccountCost();
+      long burned = store.getBurnTrxAmount();
+      try (ISession activation = dbManager.getRevokingStore().buildSession()) {
+        activatePq2();
+        tx.setInBlock(true);
+        long expected = bandwidthBytes(tx) * 3;
+        Assert.assertEquals(expected, chargeBandwidth(tx).getReceipt().getNetFee());
+        Assert.assertEquals(balance - expected,
+            chainBaseManager.getAccountStore().get(owner).getBalance());
+        Assert.assertEquals(total + expected, store.getTotalCreateAccountCost());
+        Assert.assertEquals(burned + expected, store.getBurnTrxAmount());
+        store.savePqSignatureBandwidthFactor(50);
+      }
+      Assert.assertFalse(chainBaseManager.getForkController().pass(PQ2));
+      Assert.assertEquals(100, store.getPqSignatureBandwidthFactor());
+      Assert.assertEquals(balance, chainBaseManager.getAccountStore().get(owner).getBalance());
+      Assert.assertEquals(total, store.getTotalCreateAccountCost());
+      Assert.assertEquals(burned, store.getBurnTrxAmount());
+      Assert.assertEquals(200, chargeBandwidth(tx).getReceipt().getNetFee());
+    }
+  }
+
+  @Test
+  public void pqTransferRepricedAtBlockExecutionIncludesSeparateActivationFee() throws Exception {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    byte[] owner = ByteArray.fromHexString(OWNER_ADDRESS);
+    byte[] recipient = ByteArray.fromHexString(TO_ADDRESS);
+    long initialBalance = 1_000_000;
+    long activationFee = 300;
+    try (ISession setup = dbManager.getRevokingStore().buildSession(true)) {
+      prepareNewAccountFee(initialBalance);
+      store.saveCreateNewAccountFeeInSystemContract(activationFee);
+      store.saveAllowMlDsa44(1);
+      MLDSA44 key = new MLDSA44();
+      AccountCapsule payer = chainBaseManager.getAccountStore().get(owner);
+      payer.updatePermissions(AccountCapsule.createDefaultOwnerPermission(
+          ByteString.copyFrom(key.getAddress())), null, Collections.emptyList());
+      chainBaseManager.getAccountStore().put(owner, payer);
+
+      TransactionCapsule unsigned = transferWithSignatures(null, false);
+      BlockCapsule parent = chainBaseManager.getGenesisBlock();
+      unsigned.setReference(parent.getNum(), parent.getBlockId().getBytes());
+      long slot = chainBaseManager.getHeadBlockTimeStamp() + 3000;
+      unsigned.setExpiration(slot + 60_000);
+      Transaction signed = unsigned.getInstance().toBuilder().addPqAuthSig(PQAuthSig.newBuilder()
+          .setScheme(key.getScheme()).setPublicKey(ByteString.copyFrom(key.getPublicKey()))
+          .setSignature(ByteString.copyFrom(key.sign(unsigned.getTransactionId().getBytes()))))
+          .build();
+      try (ISession pending = dbManager.getRevokingStore().buildSession()) {
+        Protocol.TransactionInfo info = dbManager.processTransaction(
+            new TransactionCapsule(signed), null);
+        Assert.assertEquals(200, info.getReceipt().getNetFee());
+        Assert.assertEquals(200 + activationFee, info.getFee());
+      }
+      Assert.assertFalse(chainBaseManager.getAccountStore().has(recipient));
+
+      activatePq2();
+      store.savePqSignatureBandwidthFactor(200);
+      BlockCapsule block = new BlockCapsule(parent.getNum() + 1, parent.getBlockId(),
+          slot, parent.getWitnessAddress());
+      TransactionCapsule included = new TransactionCapsule(signed);
+      long pqBytes = signed.getSerializedSize() - unsigned.getSerializedSize();
+      long expectedNetFee = (bandwidthBytes(included) + pqBytes) * 3;
+      Protocol.TransactionInfo info = dbManager.processTransaction(included, block);
+      Assert.assertEquals(expectedNetFee, info.getReceipt().getNetFee());
+      Assert.assertEquals(expectedNetFee + activationFee, info.getFee());
+      Assert.assertEquals(initialBalance - info.getFee() - 1,
+          chainBaseManager.getAccountStore().get(owner).getBalance());
+      Assert.assertEquals(1, chainBaseManager.getAccountStore().get(recipient).getBalance());
+    }
+  }
+
+  @Test
+  public void pqNewAccountFeeRespectsFloorSignatureTypesAndStakedBandwidth() throws Exception {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    try (ISession setup = dbManager.getRevokingStore().buildSession(true)) {
+      prepareNewAccountFee(1_000_000);
+      activatePq2();
+      for (PQScheme scheme : new PQScheme[]{PQScheme.FN_DSA_512, PQScheme.ML_DSA_44}) {
+        TransactionCapsule mixed = transferWithSignatures(scheme, true);
+        Assert.assertEquals(bandwidthBytes(mixed) * 3,
+            chargeBandwidth(mixed).getReceipt().getNetFee());
+      }
+      TransactionCapsule legacy = transferWithSignatures(null, true);
+      Assert.assertTrue(bandwidthBytes(legacy) * 3 > 200);
+      Assert.assertEquals(200, chargeBandwidth(legacy).getReceipt().getNetFee());
+      TransactionCapsule pq = transferWithSignatures(PQScheme.ML_DSA_44, false);
+      store.savePqSignatureBandwidthFactor(0);
+      store.saveTransactionFee(1);
+      Assert.assertTrue(bandwidthBytes(transferWithSignatures(null, false)) < 200);
+      Assert.assertEquals(200, chargeBandwidth(pq).getReceipt().getNetFee());
+      store.saveTransactionFee(0);
+      store.saveCreateAccountFee(0);
+      Assert.assertEquals(0, chargeBandwidth(pq).getReceipt().getNetFee());
+
+      byte[] owner = ByteArray.fromHexString(OWNER_ADDRESS);
+      AccountCapsule payer = chainBaseManager.getAccountStore().get(owner);
+      payer.setFrozenForBandwidth(10_000_000L, 0);
+      chainBaseManager.getAccountStore().put(owner, payer);
+      store.saveTotalNetWeight(10);
+      store.saveTransactionFee(Long.MAX_VALUE);
+      TransactionTrace trace = chargeBandwidth(pq);
+      Assert.assertEquals(0, trace.getReceipt().getNetFee());
+      Assert.assertEquals(2 * bandwidthBytes(transferWithSignatures(null, false)),
+          trace.getReceipt().getNetUsage());
+    }
+  }
+
+  @Test
+  public void pqNewAccountFeeUsesBalanceWhenBandwidthCostOverflows() throws Exception {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    try (ISession setup = dbManager.getRevokingStore().buildSession(true)) {
+      long initialBalance = 1_000_000L;
+      prepareNewAccountFee(initialBalance);
+      activatePq2();
+      store.saveCreateNewAccountBandwidthRate(100_000_000_000_000_000L);
+      TransactionCapsule tx = transferWithSignatures(PQScheme.ML_DSA_44, false);
+      long bytes = bandwidthBytes(tx);
+      Assert.assertTrue(bytes > Long.MAX_VALUE / store.getCreateNewAccountBandwidthRate());
+      long expectedFee = bytes * store.getTransactionFee();
+      long previousTotal = store.getTotalCreateAccountCost();
+
+      TransactionTrace trace = chargeBandwidth(tx);
+      Assert.assertEquals(0, trace.getReceipt().getNetUsage());
+      Assert.assertEquals(expectedFee, trace.getReceipt().getNetFee());
+      Assert.assertEquals(initialBalance - expectedFee, chainBaseManager.getAccountStore()
+          .get(ByteArray.fromHexString(OWNER_ADDRESS)).getBalance());
+      Assert.assertEquals(previousTotal + expectedFee, store.getTotalCreateAccountCost());
+    }
+  }
+
+  @Test
+  public void pqNewAccountFeeRejectsInsufficientBalanceAndOverflow() throws Exception {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    try (ISession setup = dbManager.getRevokingStore().buildSession(true)) {
+      prepareNewAccountFee(200);
+      activatePq2();
+      TransactionCapsule tx = transferWithSignatures(PQScheme.ML_DSA_44, false);
+      long total = store.getTotalCreateAccountCost();
+      AccountResourceInsufficientException insufficient = assertThrows(
+          AccountResourceInsufficientException.class, () -> chargeBandwidth(tx));
+      Assert.assertTrue(insufficient.getMessage()
+          .contains("balance[" + bandwidthBytes(tx) * 3 + "]"));
+      store.saveTransactionFee(Long.MAX_VALUE);
+      AccountResourceInsufficientException feeOverflow = assertThrows(
+          AccountResourceInsufficientException.class, () -> chargeBandwidth(tx));
+      Assert.assertTrue(feeOverflow.getMessage().contains("exceeds long range"));
+      Assert.assertEquals(total, store.getTotalCreateAccountCost());
+      Assert.assertEquals(200, chainBaseManager.getAccountStore()
+          .get(ByteArray.fromHexString(OWNER_ADDRESS)).getBalance());
+    }
+  }
+
+  @Test
+  public void pqFactorUsesActualWireBytesAndRoundsOnceForMixedSignatures() throws Exception {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    try (ISession setup = dbManager.getRevokingStore().buildSession(true)) {
+      activatePq2();
+      byte[] owner = ByteArray.fromHexString(OWNER_ADDRESS);
+      AccountCapsule payer = chainBaseManager.getAccountStore().get(owner);
+      payer.setBalance(100_000_000);
+      chainBaseManager.getAccountStore().put(owner, payer);
+      store.saveAllowBlackHoleOptimization(1);
+      store.saveFreeNetLimit(0);
+      store.saveTransactionFee(3);
+
+      TransactionCapsule legacy = transferWithSignatures(null, true);
+      PQAuthSig falcon = transferWithSignatures(PQScheme.FN_DSA_512, false)
+          .getInstance().getPqAuthSig(0);
+      // Falcon signatures vary in length. Do not bill the maximum reserved for block packing.
+      PQAuthSig shorter = falcon.toBuilder().setSignature(
+          falcon.getSignature().substring(0, falcon.getSignature().size() - 2)).build();
+      Transaction mixed = transferWithSignatures(PQScheme.ML_DSA_44, true).getInstance()
+          .toBuilder().addPqAuthSig(shorter).build();
+      TransactionCapsule tx = new TransactionCapsule(mixed);
+      long base = bandwidthBytes(legacy);
+      long pqBytes = mixed.getSerializedSize() - legacy.getSerializedSize();
+
+      for (long factor : new long[]{100, 0, 1, 50, 101, 100_000}) {
+        store.savePqSignatureBandwidthFactor(factor);
+        long expected = (base + (pqBytes * factor + 99) / 100) * 3;
+        long previousBalance = chainBaseManager.getAccountStore().get(owner).getBalance();
+        long total = store.getTotalTransactionCost();
+        TransactionTrace trace = chargeBandwidth(tx);
+        Assert.assertEquals(expected, trace.getReceipt().getNetFee());
+        Assert.assertEquals(0, trace.getReceipt().getNetUsage());
+        Assert.assertEquals(previousBalance - expected,
+            chainBaseManager.getAccountStore().get(owner).getBalance());
+        Assert.assertEquals(total + expected, store.getTotalTransactionCost());
+        Assert.assertEquals(base * 3, chargeBandwidth(legacy).getReceipt().getNetFee());
+      }
+      store.saveTransactionFee(100_000_000_000_000_000L);
+      AccountResourceInsufficientException overflow = assertThrows(
+          AccountResourceInsufficientException.class, () -> chargeBandwidth(tx));
+      Assert.assertTrue(overflow.getMessage().contains("exceeds long range"));
+    }
+  }
+
+  @Test
+  public void pqFactorAppliesToFreeAndStakedBandwidth() throws Exception {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    try (ISession setup = dbManager.getRevokingStore().buildSession(true)) {
+      activatePq2();
+      TransactionCapsule tx = transferWithSignatures(PQScheme.ML_DSA_44, true);
+      long base = bandwidthBytes(transferWithSignatures(null, true));
+      long pqBytes = bandwidthBytes(tx) - base;
+      byte[] owner = ByteArray.fromHexString(OWNER_ADDRESS);
+      store.savePqSignatureBandwidthFactor(50);
+      long discounted = base + (pqBytes + 1) / 2;
+      store.saveFreeNetLimit(discounted);
+      store.savePublicNetLimit(10_000_000);
+      store.savePublicNetUsage(0);
+      Assert.assertEquals(discounted, chargeBandwidth(tx).getReceipt().getNetUsage());
+      AccountCapsule payer = chainBaseManager.getAccountStore().get(owner);
+      Assert.assertEquals(discounted, payer.getFreeNetUsage());
+
+      payer.setFrozenForBandwidth(10_000_000L, 0);
+      chainBaseManager.getAccountStore().put(owner, payer);
+      store.saveTotalNetWeight(10);
+      store.savePqSignatureBandwidthFactor(200);
+      long markedUp = base + 2 * pqBytes;
+      Assert.assertEquals(markedUp, chargeBandwidth(tx).getReceipt().getNetUsage());
+      Assert.assertEquals(markedUp, chainBaseManager.getAccountStore().get(owner).getNetUsage());
+    }
+  }
+
+  @Test
+  public void pqNewAccountUsesFullFeeIfStakeFallsShortAndPreservesSizeLimit() throws Exception {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    try (ISession setup = dbManager.getRevokingStore().buildSession(true)) {
+      prepareNewAccountFee(1_000_000);
+      activatePq2();
+      store.savePqSignatureBandwidthFactor(200);
+      TransactionCapsule tx = transferWithSignatures(PQScheme.ML_DSA_44, false);
+      TransactionCapsule base = transferWithSignatures(null, false);
+      long weighted = bandwidthBytes(tx) + tx.getSerializedSize() - base.getSerializedSize();
+      byte[] owner = ByteArray.fromHexString(OWNER_ADDRESS);
+      AccountCapsule payer = chainBaseManager.getAccountStore().get(owner);
+      payer.setFrozenForBandwidth(1_000_000L, 0);
+      chainBaseManager.getAccountStore().put(owner, payer);
+      store.saveTotalNetWeight(1);
+      store.saveTotalNetLimit(weighted * 2 - 1);
+      store.saveMaxCreateAccountTxSize(500);
+      TransactionTrace trace = chargeBandwidth(tx);
+      Assert.assertEquals(weighted * 3, trace.getReceipt().getNetFee());
+      Assert.assertEquals(0, trace.getReceipt().getNetUsage());
+      Assert.assertEquals(0, chainBaseManager.getAccountStore().get(owner).getNetUsage());
+
+      store.savePqSignatureBandwidthFactor(0);
+      Transaction tooLarge = tx.getInstance().toBuilder().setRawData(
+          tx.getInstance().getRawData().toBuilder().setData(ByteString.copyFrom(new byte[500])))
+          .build();
+      assertThrows(TooBigTransactionException.class,
+          () -> chargeBandwidth(new TransactionCapsule(tooLarge)));
     }
   }
 }

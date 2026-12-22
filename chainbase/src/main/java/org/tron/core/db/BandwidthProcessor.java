@@ -1,12 +1,18 @@
 package org.tron.core.db;
 
+import static org.tron.common.math.StrictMathWrapper.addExact;
+import static org.tron.common.math.StrictMathWrapper.max;
+import static org.tron.common.math.StrictMathWrapper.multiplyExact;
+import static org.tron.common.math.StrictMathWrapper.subtractExact;
 import static org.tron.core.Constant.PER_SIGN_LENGTH;
+import static org.tron.core.Constant.PQ_SIGNATURE_BANDWIDTH_FACTOR_SCALE;
 import static org.tron.core.config.Parameter.ChainConstant.TRX_PRECISION;
 import static org.tron.protos.Protocol.Transaction.Contract.ContractType.ShieldedTransferContract;
 import static org.tron.protos.Protocol.Transaction.Contract.ContractType.TransferAssetContract;
 import static org.tron.protos.contract.Common.ResourceCode.BANDWIDTH;
 
 import com.google.protobuf.ByteString;
+import com.google.protobuf.CodedOutputStream;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,11 +26,13 @@ import org.tron.core.Constant;
 import org.tron.core.capsule.AccountCapsule;
 import org.tron.core.capsule.AssetIssueCapsule;
 import org.tron.core.capsule.TransactionCapsule;
+import org.tron.core.config.Parameter.ForkBlockVersionEnum;
 import org.tron.core.exception.AccountResourceInsufficientException;
 import org.tron.core.exception.ContractValidateException;
 import org.tron.core.exception.TooBigTransactionException;
 import org.tron.core.exception.TooBigTransactionResultException;
 import org.tron.protos.Protocol.PQAuthSig;
+import org.tron.protos.Protocol.Transaction;
 import org.tron.protos.Protocol.Transaction.Contract;
 import org.tron.protos.contract.AssetIssueContractOuterClass.TransferAssetContract;
 import org.tron.protos.contract.BalanceContract.TransferContract;
@@ -95,6 +103,22 @@ public class BandwidthProcessor extends ResourceProcessor {
   }
 
 
+  /** Apply the percentage to the combined PQ wire size, rounding up to whole units. */
+  public static long calculatePqSignatureBandwidth(long wireBytes, long factor) {
+    long scaled = multiplyExact(wireBytes, factor);
+    return addExact(scaled, PQ_SIGNATURE_BANDWIDTH_FACTOR_SCALE - 1)
+        / PQ_SIGNATURE_BANDWIDTH_FACTOR_SCALE;
+  }
+
+  private static long adjustPqBandwidth(Transaction trx, long bytes, long factor) {
+    long pqBytes = 0;
+    for (PQAuthSig sig : trx.getPqAuthSigList()) {
+      pqBytes = addExact(pqBytes,
+          CodedOutputStream.computeMessageSize(Transaction.PQ_AUTH_SIG_FIELD_NUMBER, sig));
+    }
+    return addExact(subtractExact(bytes, pqBytes), calculatePqSignatureBandwidth(pqBytes, factor));
+  }
+
   @Override
   public void consume(TransactionCapsule trx, TransactionTrace trace)
       throws ContractValidateException, AccountResourceInsufficientException,
@@ -119,6 +143,16 @@ public class BandwidthProcessor extends ResourceProcessor {
       bytesSize = trx.getInstance().toBuilder().clearRet().build().getSerializedSize();
     } else {
       bytesSize = trx.getSerializedSize();
+    }
+
+    boolean usePqPricing = trx.getInstance().getPqAuthSigCount() > 0
+        && chainBaseManager.getForkController().pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2);
+    if (usePqPricing) {
+      long factor = dynamicPropertiesStore.getPqSignatureBandwidthFactor();
+      if (factor != PQ_SIGNATURE_BANDWIDTH_FACTOR_SCALE) {
+        // Only billing changes. Size limits still use the original transaction.
+        bytesSize = adjustPqBandwidth(trx.getInstance(), bytesSize, factor);
+      }
     }
 
     for (Contract contract : contracts) {
@@ -160,7 +194,7 @@ public class BandwidthProcessor extends ResourceProcessor {
                 trx.getTransactionId(), createAccountBytesSize, maxCreateAccountTxSize));
           }
         }
-        consumeForCreateNewAccount(accountCapsule, bytesSize, now, trace);
+        consumeForCreateNewAccount(accountCapsule, bytesSize, now, trace, usePqPricing);
         continue;
       }
 
@@ -177,11 +211,12 @@ public class BandwidthProcessor extends ResourceProcessor {
         continue;
       }
 
-      if (useTransactionFee(accountCapsule, bytesSize, trace)) {
+      long rate = dynamicPropertiesStore.getTransactionFee();
+      long fee = usePqPricing ? checkedBandwidthFee(bytesSize, rate) : bytesSize * rate;
+      if (useTransactionFee(accountCapsule, fee, trace)) {
         continue;
       }
 
-      long fee = chainBaseManager.getDynamicPropertiesStore().getTransactionFee() * bytesSize;
       throw new AccountResourceInsufficientException(
           String.format(
               "account [%s] has insufficient bandwidth[%d] and balance[%d] to create new account",
@@ -189,9 +224,8 @@ public class BandwidthProcessor extends ResourceProcessor {
     }
   }
 
-  private boolean useTransactionFee(AccountCapsule accountCapsule, long bytes,
+  private boolean useTransactionFee(AccountCapsule accountCapsule, long fee,
       TransactionTrace trace) {
-    long fee = chainBaseManager.getDynamicPropertiesStore().getTransactionFee() * bytes;
     if (consumeFeeForBandwidth(accountCapsule, fee)) {
       trace.setNetBill(0, fee);
       chainBaseManager.getDynamicPropertiesStore().addTotalTransactionCost(fee);
@@ -202,27 +236,39 @@ public class BandwidthProcessor extends ResourceProcessor {
   }
 
   private void consumeForCreateNewAccount(AccountCapsule accountCapsule, long bytes,
-      long now, TransactionTrace trace)
+      long now, TransactionTrace trace, boolean usePqPricing)
       throws AccountResourceInsufficientException {
-    boolean ret = consumeBandwidthForCreateNewAccount(accountCapsule, bytes, now, trace);
+    long rate = dynamicPropertiesStore.getCreateNewAccountBandwidthRate();
+    // A PQ bandwidth cost above the long range cannot be covered by staked bandwidth.
+    boolean bandwidthCostOverflows = usePqPricing && bytes > 0 && rate > Long.MAX_VALUE / bytes;
+    if (!bandwidthCostOverflows
+        && useNewAccountBandwidth(accountCapsule, bytes * rate, now, trace)) {
+      return;
+    }
 
-    if (!ret) {
-      ret = consumeFeeForCreateNewAccount(accountCapsule, trace);
-      if (!ret) {
-        throw new AccountResourceInsufficientException(String.format(
-            "account [%s] has insufficient bandwidth[%d] and balance[%d] to create new account",
-            StringUtil.encode58Check(accountCapsule.createDbKey()), bytes,
-            chainBaseManager.getDynamicPropertiesStore().getCreateAccountFee()));
-      }
+    // After PQ2, the existing flat fee is the minimum for PQ account creation.
+    long fee = dynamicPropertiesStore.getCreateAccountFee();
+    if (usePqPricing) {
+      fee = max(fee, checkedBandwidthFee(bytes, dynamicPropertiesStore.getTransactionFee()));
+    }
+    if (!consumeFeeForCreateNewAccount(accountCapsule, fee, trace)) {
+      throw new AccountResourceInsufficientException(String.format(
+          "account [%s] has insufficient bandwidth[%d] and balance[%d] to create new account",
+          StringUtil.encode58Check(accountCapsule.createDbKey()), bytes, fee));
     }
   }
 
-  public boolean consumeBandwidthForCreateNewAccount(AccountCapsule accountCapsule, long bytes,
+  private static long checkedBandwidthFee(long bytes, long rate)
+      throws AccountResourceInsufficientException {
+    try {
+      return multiplyExact(bytes, rate);
+    } catch (ArithmeticException e) {
+      throw new AccountResourceInsufficientException("PQ bandwidth fee exceeds long range");
+    }
+  }
+
+  private boolean useNewAccountBandwidth(AccountCapsule accountCapsule, long netCost,
       long now, TransactionTrace trace) {
-
-    long createNewAccountBandwidthRatio = chainBaseManager.getDynamicPropertiesStore()
-        .getCreateNewAccountBandwidthRate();
-
     long netUsage = accountCapsule.getNetUsage();
     long latestConsumeTime = accountCapsule.getLatestConsumeTime();
     long netLimit = calculateGlobalNetLimit(accountCapsule);
@@ -234,7 +280,6 @@ public class BandwidthProcessor extends ResourceProcessor {
       newNetUsage = recovery(accountCapsule, BANDWIDTH, netUsage, latestConsumeTime, now);
     }
 
-    long netCost = bytes * createNewAccountBandwidthRatio;
     if (netCost <= (netLimit - newNetUsage)) {
       long latestOperationTime = chainBaseManager.getHeadBlockTimeStamp();
       if (!dynamicPropertiesStore.supportUnfreezeDelay()) {
@@ -256,9 +301,8 @@ public class BandwidthProcessor extends ResourceProcessor {
     return false;
   }
 
-  public boolean consumeFeeForCreateNewAccount(AccountCapsule accountCapsule,
+  private boolean consumeFeeForCreateNewAccount(AccountCapsule accountCapsule, long fee,
       TransactionTrace trace) {
-    long fee = chainBaseManager.getDynamicPropertiesStore().getCreateAccountFee();
     if (consumeFeeForNewAccount(accountCapsule, fee)) {
       trace.setNetBillForCreateNewAccount(0, fee);
       chainBaseManager.getDynamicPropertiesStore().addTotalCreateAccountCost(fee);
