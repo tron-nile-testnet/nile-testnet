@@ -202,7 +202,7 @@ public class SolidityNode implements ApplicationListener<ContextClosedEvent> {
   // the bound the network layer applies. A block fetched ahead of the maintenance block that
   // raises the value is retried until this node has processed that block.
   private int getMaxBlockMessageSize() {
-    return (int) (chainBaseManager.getDynamicPropertiesStore().getHighestMaxBlockSize()
+    return (int) (chainBaseManager.getDynamicPropertiesStore().getHistoryHighestMaxBlockSize()
         + ONE_THOUSAND);
   }
 

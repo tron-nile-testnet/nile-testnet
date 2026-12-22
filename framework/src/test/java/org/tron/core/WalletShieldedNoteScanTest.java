@@ -203,13 +203,13 @@ public class WalletShieldedNoteScanTest {
     doReturn(GrpcAPI.BlockList.getDefaultInstance()).when(scanner)
         .getBlocksByLimitNext(anyLong(), anyLong());
 
-    when(properties.getHighestMaxBlockSize()).thenReturn((long) BLOCK_SIZE);
+    when(properties.getHistoryHighestMaxBlockSize()).thenReturn((long) BLOCK_SIZE);
     assertEquals(1000, scanner.getShieldedScanRangeLimit());
     assertEquals(0, scanner.scanNoteByOvk(0, 1000, ovk).getNoteTxsCount());
     assertScanRangeRejected(scanner, 1001, 1000);
 
     // At 5 MB a scan covers 400 blocks, the bytes of 1000 blocks at 2 MB.
-    when(properties.getHighestMaxBlockSize()).thenReturn(5_000_000L);
+    when(properties.getHistoryHighestMaxBlockSize()).thenReturn(5_000_000L);
     assertEquals(400, scanner.getShieldedScanRangeLimit());
     assertEquals(0, scanner.scanNoteByOvk(0, 400, ovk).getNoteTxsCount());
     assertScanRangeRejected(scanner, 401, 400);

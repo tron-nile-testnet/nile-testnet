@@ -35,7 +35,8 @@ public class BlockRangeLimitServletTest extends BaseTest {
   @After
   public void tearDown() {
     chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(BLOCK_SIZE);
-    chainBaseManager.getDynamicPropertiesStore().delete("HIGHEST_MAX_BLOCK_SIZE".getBytes());
+    chainBaseManager.getDynamicPropertiesStore()
+        .delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
   }
 
   @Test

@@ -2111,7 +2111,7 @@ public class Wallet {
    * so a response covers the same bytes.
    */
   public long getBlockRangeLimit() {
-    return scaleByMaxBlockSize(BLOCK_RANGE_LIMIT);
+    return scaleByHistoryHighestMaxBlockSize(BLOCK_RANGE_LIMIT);
   }
 
   /**
@@ -2119,7 +2119,7 @@ public class Wallet {
    * since a scan holds all its blocks in memory at once.
    */
   public long getShieldedScanRangeLimit() {
-    return scaleByMaxBlockSize(SHIELDED_SCAN_RANGE_LIMIT);
+    return scaleByHistoryHighestMaxBlockSize(SHIELDED_SCAN_RANGE_LIMIT);
   }
 
   private void checkShieldedScanRange(long startNum, long endNum) throws BadItemException {
@@ -2130,9 +2130,9 @@ public class Wallet {
     }
   }
 
-  private long scaleByMaxBlockSize(long blocks) {
+  private long scaleByHistoryHighestMaxBlockSize(long blocks) {
     return BlockSizeLimit.scaleByBlockSize(blocks,
-        chainBaseManager.getDynamicPropertiesStore().getHighestMaxBlockSize());
+        chainBaseManager.getDynamicPropertiesStore().getHistoryHighestMaxBlockSize());
   }
 
   public BlockList getBlocksByLimitNext(long number, long limit) {

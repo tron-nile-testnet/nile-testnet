@@ -218,25 +218,25 @@ public class ProposalServiceTest extends BaseTest {
   public void testProcessMaxBlockSize() {
     DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
     Assert.assertEquals(BLOCK_SIZE, store.getMaxBlockSize());
-    Assert.assertEquals(BLOCK_SIZE, store.getHighestMaxBlockSize());
+    Assert.assertEquals(BLOCK_SIZE, store.getHistoryHighestMaxBlockSize());
     try {
       processMaxBlockSize(10_000_000L);
       Assert.assertEquals(10_000_000L, store.getMaxBlockSize());
-      Assert.assertEquals(10_000_000L, store.getHighestMaxBlockSize());
+      Assert.assertEquals(10_000_000L, store.getHistoryHighestMaxBlockSize());
 
       // Lowering the value keeps the highest one.
       processMaxBlockSize(5_000_000L);
       Assert.assertEquals(5_000_000L, store.getMaxBlockSize());
-      Assert.assertEquals(10_000_000L, store.getHighestMaxBlockSize());
+      Assert.assertEquals(10_000_000L, store.getHistoryHighestMaxBlockSize());
 
       // With no highest value stored, the value being replaced counts.
-      store.delete("HIGHEST_MAX_BLOCK_SIZE".getBytes());
+      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
       processMaxBlockSize(BLOCK_SIZE);
       Assert.assertEquals(BLOCK_SIZE, store.getMaxBlockSize());
-      Assert.assertEquals(5_000_000L, store.getHighestMaxBlockSize());
+      Assert.assertEquals(5_000_000L, store.getHistoryHighestMaxBlockSize());
     } finally {
       store.saveMaxBlockSize(BLOCK_SIZE);
-      store.delete("HIGHEST_MAX_BLOCK_SIZE".getBytes());
+      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
     }
   }
 

@@ -25,14 +25,14 @@ public final class BlockSizeLimit {
   // Fetch timeout tested with 5 MB and 10 MB blocks.
   private static final long RAISED_FETCH_BLOCK_TIMEOUT = 400;
 
-  private static volatile long maxBlockSize = BLOCK_SIZE;
+  private static volatile long historyHighestMaxBlockSize = BLOCK_SIZE;
 
   private BlockSizeLimit() {
   }
 
   /** Sets the limit and applies it to the p2p frame limit. */
   public static void update(long size) {
-    maxBlockSize = size;
+    historyHighestMaxBlockSize = size;
     P2pConfig config = CommonParameter.getInstance().getP2pConfig();
     if (config != null) {
       config.setMaxMessageLength(getMaxMessageLength());
@@ -41,7 +41,7 @@ public final class BlockSizeLimit {
 
   /** Largest block message accepted from the network; 1,000 bytes cover the header. */
   public static int getMaxBlockMessageSize() {
-    return (int) (maxBlockSize + ONE_THOUSAND);
+    return (int) (historyHighestMaxBlockSize + ONE_THOUSAND);
   }
 
   /** The p2p default frame limit, raised when a block message no longer fits in it. */
@@ -52,12 +52,12 @@ public final class BlockSizeLimit {
 
   /** Blocks per sync request; one request covers at most 100 default-size blocks of bytes. */
   public static int getSyncFetchPerPeer() {
-    return (int) scaleByBlockSize(MAX_BLOCK_FETCH_PER_PEER, maxBlockSize);
+    return (int) scaleByBlockSize(MAX_BLOCK_FETCH_PER_PEER, historyHighestMaxBlockSize);
   }
 
   /** Blocks a syncing node fetches ahead of processing, from the configured default. */
   public static int getMaxPendingBlocks(int configured) {
-    return (int) scaleByBlockSize(configured, maxBlockSize);
+    return (int) scaleByBlockSize(configured, historyHighestMaxBlockSize);
   }
 
   /**
@@ -65,7 +65,7 @@ public final class BlockSizeLimit {
    * 400 ms above it.
    */
   public static long getFetchBlockTimeout(long configured) {
-    return maxBlockSize <= BLOCK_SIZE
+    return historyHighestMaxBlockSize <= BLOCK_SIZE
         ? configured : StrictMathWrapper.max(configured, RAISED_FETCH_BLOCK_TIMEOUT);
   }
 
@@ -76,7 +76,7 @@ public final class BlockSizeLimit {
    * are hex-encoded). A configured limit of zero or less means no limit and is kept.
    */
   public static int getBlockQueryResponseLimit(int configured) {
-    long blockSize = maxBlockSize;
+    long blockSize = historyHighestMaxBlockSize;
     if (configured <= 0 || blockSize <= BLOCK_SIZE) {
       return configured;
     }

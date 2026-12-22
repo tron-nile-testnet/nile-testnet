@@ -273,7 +273,8 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   private static final byte[] MAX_BLOCK_SIZE = "MAX_BLOCK_SIZE".getBytes();
 
-  private static final byte[] HIGHEST_MAX_BLOCK_SIZE = "HIGHEST_MAX_BLOCK_SIZE".getBytes();
+  private static final byte[] HISTORY_HIGHEST_MAX_BLOCK_SIZE =
+      "HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes();
 
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
@@ -3180,8 +3181,8 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
    * lowered can still arrive on a fork and are still queried, so receiving blocks and querying
    * history follow this value; only packing follows the current one.
    */
-  public long getHighestMaxBlockSize() {
-    return Optional.ofNullable(getUnchecked(HIGHEST_MAX_BLOCK_SIZE))
+  public long getHistoryHighestMaxBlockSize() {
+    return Optional.ofNullable(getUnchecked(HISTORY_HIGHEST_MAX_BLOCK_SIZE))
         .map(BytesCapsule::getData)
         .map(ByteArray::toLong)
         .orElseGet(this::getMaxBlockSize);
@@ -3189,8 +3190,8 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   public void saveMaxBlockSize(long value) {
     // Read before the current value is overwritten: the getter falls back to it.
-    long highest = StrictMathWrapper.max(getHighestMaxBlockSize(), value);
-    this.put(HIGHEST_MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(highest)));
+    long highest = StrictMathWrapper.max(getHistoryHighestMaxBlockSize(), value);
+    this.put(HISTORY_HIGHEST_MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(highest)));
     this.put(MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(value)));
   }
 

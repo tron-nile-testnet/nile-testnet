@@ -322,7 +322,7 @@ public class SolidityNodeTest extends BaseTest {
       Mockito.verify(mockClient, Mockito.times(2)).getBlock(11L, 5_001_000);
     } finally {
       store.saveMaxBlockSize(BLOCK_SIZE);
-      store.delete("HIGHEST_MAX_BLOCK_SIZE".getBytes());
+      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
       clientField.set(solidityNode, orig);
     }
   }
