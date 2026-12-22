@@ -12,19 +12,24 @@ import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
 import org.tron.common.crypto.ECKey;
 import org.tron.common.crypto.pqc.FNDSA512;
 import org.tron.common.crypto.pqc.MLDSA44;
+import org.tron.common.crypto.pqc.MLDSA65;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.ByteUtil;
+import org.tron.common.utils.ForkController;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.common.utils.StringUtil;
 import org.tron.common.utils.client.utils.AbiUtil;
 import org.tron.core.capsule.AccountCapsule;
+import org.tron.core.config.Parameter.ForkBlockVersionEnum;
 import org.tron.core.config.args.Args;
 import org.tron.core.store.StoreFactory;
 import org.tron.core.vm.PQPrecompiledContracts.ValidateMultiPQSig;
@@ -197,6 +202,46 @@ public class ValidateMultiPQSigTest extends BaseTest {
     Assert.assertArrayEquals(DataWord.ONE().getData(),
         runContract(owner.getAddress(), 2, data,
             Collections.emptyList(), schemes, pqSigs, pqPks).getRight());
+  }
+
+  @Test
+  public void mlDsa65HonorsForkAndTvmGateInMixedPermission() {
+    MLDSA44 first = new MLDSA44();
+    MLDSA65 second = new MLDSA65();
+    ECKey owner = new ECKey();
+    setupPermission(owner, Collections.emptyList(), Collections.emptyList(),
+        2, Arrays.asList(first.getAddress(), second.getAddress()), Arrays.asList(1, 1));
+    byte[] data = Sha256Hash.hash(longData);
+    byte[] hash = computeHash(owner.getAddress(), 2, data);
+    byte[] input = encodeInput(owner.getAddress(), 2, data, Collections.emptyList(),
+        Arrays.asList(TAG_ML_DSA_44, PQScheme.ML_DSA_65.getNumber()),
+        Arrays.asList(Hex.toHexString(first.sign(hash)), Hex.toHexString(second.sign(hash))),
+        Arrays.asList(Hex.toHexString(first.getPublicKey()),
+            Hex.toHexString(second.getPublicKey())));
+    contract.setRepository(RepositoryImpl.createRoot(StoreFactory.getInstance()));
+    VMConfig.Snapshot snapshot = new VMConfig.Snapshot();
+    snapshot.allowMlDsa44 = true;
+    VMConfig.setLocalSnapshot(snapshot);
+    try (MockedStatic<ForkController> forks = Mockito.mockStatic(ForkController.class)) {
+      ForkController fork = Mockito.mock(ForkController.class);
+      forks.when(ForkController::instance).thenReturn(fork);
+      Assert.assertEquals(4800L, contract.getEnergyForData(input));
+      Pair<Boolean, byte[]> legacy = contract.execute(input);
+      Assert.assertFalse(legacy.getLeft());
+      Assert.assertEquals(0, legacy.getRight().length);
+
+      Mockito.when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)).thenReturn(true);
+      Pair<Boolean, byte[]> disabled = contract.execute(input);
+      Assert.assertTrue(disabled.getLeft());
+      Assert.assertArrayEquals(DataWord.ZERO().getData(), disabled.getRight());
+      Assert.assertEquals(4800L, contract.getEnergyForData(input));
+
+      snapshot.allowTvmMlDsa65 = true;
+      Assert.assertEquals(7200L, contract.getEnergyForData(input));
+      Assert.assertArrayEquals(DataWord.ONE().getData(), contract.execute(input).getRight());
+    } finally {
+      VMConfig.clearLocalSnapshot();
+    }
   }
 
   @Test

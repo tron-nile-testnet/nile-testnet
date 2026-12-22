@@ -12,8 +12,10 @@ import org.tron.common.TestConstants;
 import org.tron.common.crypto.ECKey;
 import org.tron.common.crypto.pqc.FNDSA512;
 import org.tron.common.crypto.pqc.MLDSA44;
+import org.tron.common.crypto.pqc.MLDSA65;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.utils.Sha256Hash;
+import org.tron.consensus.base.Param;
 import org.tron.core.config.args.Args;
 import org.tron.core.exception.ValidateSignatureException;
 import org.tron.protos.Protocol.Account;
@@ -54,6 +56,7 @@ public class BlockCapsulePQTest extends BaseTest {
    */
   @After
   public void resetPqFlags() {
+    dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(0L);
     dbManager.getDynamicPropertiesStore().saveAllowFnDsa512(0L);
     dbManager.getDynamicPropertiesStore().saveAllowMlDsa44(0L);
     dbManager.getDynamicPropertiesStore().saveAllowStrictEcdsaValidation(0L);
@@ -379,5 +382,39 @@ public class BlockCapsulePQTest extends BaseTest {
     byte[] digest = block.getRawHashBytes();
     block.setPqAuthSig(buildPQAuthSig(signPQ(digest)));
     block.validateSignature(dbManager.getDynamicPropertiesStore(), dbManager.getAccountStore());
+  }
+
+  @Test
+  public void mlDsa65BlockRequiresNativeBit() throws Exception {
+    MLDSA65 key = new MLDSA65();
+    dbManager.getDynamicPropertiesStore().saveAllowMultiSign(1L);
+    dbManager.getDynamicPropertiesStore().saveAllowMlDsa44(1L);
+    dbManager.getAccountStore().put(witnessAddress, buildWitnessAccount(key.getAddress()));
+    Param.Miner miner = Param.getInstance().new Miner(key.getScheme(), key.getPrivateKey(),
+        key.getPublicKey(), ByteString.copyFrom(key.getAddress()),
+        ByteString.copyFrom(witnessAddress));
+    long slot = dbManager.getChainBaseManager().getHeadBlockTimeStamp() + 3000;
+    Assert.assertNull(dbManager.generateBlock(miner, slot, Long.MAX_VALUE));
+    dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(1L);
+    BlockCapsule produced = dbManager.generateBlock(miner, slot, Long.MAX_VALUE);
+    Assert.assertNotNull(produced);
+    // Parse the produced block again, as a receiving node would do.
+    BlockCapsule block = new BlockCapsule(produced.getInstance().toByteArray());
+    Assert.assertEquals(key.getScheme(),
+        block.getInstance().getBlockHeader().getPqAuthSig().getScheme());
+    Assert.assertTrue(block.validateSignature(
+        dbManager.getDynamicPropertiesStore(), dbManager.getAccountStore()));
+    Assert.assertEquals(PQSchemeRegistry.computePQAuthSigWireSize(key.getScheme()),
+        block.getInstance().getBlockHeader().getSerializedSize()
+            - block.getInstance().getBlockHeader().toBuilder().clearPqAuthSig()
+                .build().getSerializedSize());
+    dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(3L);
+    Assert.assertTrue(block.validateSignature(
+        dbManager.getDynamicPropertiesStore(), dbManager.getAccountStore()));
+    for (long mode : new long[]{2, 0}) {
+      dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(mode);
+      Assert.assertThrows(ValidateSignatureException.class, () -> block.validateSignature(
+          dbManager.getDynamicPropertiesStore(), dbManager.getAccountStore()));
+    }
   }
 }

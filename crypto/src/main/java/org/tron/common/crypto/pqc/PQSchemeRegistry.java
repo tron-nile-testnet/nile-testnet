@@ -18,7 +18,7 @@ import org.tron.protos.Protocol.PQScheme;
  * <p><b>Address binding (V2).</b> A PQ-derived TRON address is {@code 0x41 ‖ deriveHash(scheme,
  * public_key)[12..32]}, matching the ECDSA flow's {@code 0x41 ‖ Keccak-256(public_key)[12..32]} so
  * PQ and ECDSA addresses share the same derivation shape. The hash function is scheme-specific
- * (see {@link #deriveHash}); {@code FN_DSA_512} and {@code ML_DSA_44} both use Keccak-256.
+ * (see {@link #deriveHash}); FN-DSA-512 and both ML-DSA schemes use Keccak-256.
  *
  * <p><b>Wire format.</b> The proto3 default {@code UNKNOWN_PQ_SCHEME = 0} is reserved for the
  * {@code UNKNOWN_} API-evolution slot and is NOT interpreted as any registered scheme — producers
@@ -133,43 +133,15 @@ public final class PQSchemeRegistry {
           }
         }));
 
-    m.put(PQScheme.ML_DSA_44, new SchemeInfo(
-        MLDSA44.PRIVATE_KEY_LENGTH,
-        MLDSA44.PUBLIC_KEY_LENGTH,
-        MLDSA44.SIGNATURE_LENGTH,
-        MLDSA44.SIGNATURE_LENGTH, // fixed-length scheme
-        MLDSA44.SEED_LENGTH,
-        true, // FIPS-204 keygen is pure integer arithmetic and reproducible.
-        true, // expanded sk carries rho ‖ t0; t1 is re-derived in BC ctor.
-        KECCAK_256,
-        new SignatureOps() {
-          @Override
-          public byte[] sign(byte[] privateKey, byte[] message) {
-            return MLDSA44.sign(privateKey, message);
-          }
-
-          @Override
-          public boolean verify(byte[] publicKey, byte[] message, byte[] signature) {
-            return MLDSA44.verify(publicKey, message, signature);
-          }
-
-          @Override
-          public PQSignature fromSeed(byte[] seed) {
-            return new MLDSA44(seed);
-          }
-
-          @Override
-          public PQSignature fromKeypair(byte[] privateKey, byte[] publicKey) {
-            return new MLDSA44(privateKey, publicKey);
-          }
-
-          @Override
-          public byte[] derivePublicKey(byte[] privateKey) {
-            return MLDSA44.derivePublicKey(privateKey);
-          }
-        }));
+    registerMlDsa(m, MLDSA44.OPS);
+    registerMlDsa(m, MLDSA65.OPS);
 
     SCHEMES = Collections.unmodifiableMap(m);
+  }
+
+  private static void registerMlDsa(Map<PQScheme, SchemeInfo> schemes, MLDSA.Operations ops) {
+    schemes.put(ops.scheme, new SchemeInfo(ops.privateLength, ops.publicLength,
+        ops.signatureLength, ops.signatureLength, MLDSA.SEED_LENGTH, true, true, KECCAK_256, ops));
   }
 
   private PQSchemeRegistry() {

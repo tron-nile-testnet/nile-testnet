@@ -18,12 +18,13 @@ enum AccountType {
 
 // Post-quantum signature scheme identifier used by PQAuthSig.
 // 0 = proto3 default, never registered.
-// Values 3..15 are unassigned; allocation requires a TIP + governance proposal.
+// Values 3 and 4 are intended for SLH-DSA. Further allocations require a TIP and governance.
 // proto3 `reserved` is deliberately not used here — it would block future allocation.
 enum PQScheme {
   UNKNOWN_PQ_SCHEME = 0;
   FN_DSA_512 = 1;
   ML_DSA_44 = 2;
+  ML_DSA_65 = 5;
 }
 
 // AccountId, (name, address) use name, (null, address) use address, (name, null) use name,
@@ -665,7 +666,7 @@ message HelloMessage {
   // Post-quantum auth signature over Sha256Hash(timestamp). Set instead of
   // `signature` when the local witness is PQ-only. Verifier only accepts this
   // field after the proposal for the entry's scheme is activated on chain
-  // (ALLOW_FN_DSA_512 for FN_DSA_512, ALLOW_ML_DSA_44 for ML_DSA_44).
+  // (ALLOW_FN_DSA_512, ALLOW_ML_DSA_44, or the native bit of ALLOW_ML_DSA_65).
   PQAuthSig pq_auth_sig = 12;
 }
 

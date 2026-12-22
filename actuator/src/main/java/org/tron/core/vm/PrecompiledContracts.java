@@ -132,6 +132,10 @@ public class PrecompiledContracts {
       new PQPrecompiledContracts.VerifyMlDsa44();
   private static final PQPrecompiledContracts.BatchValidateMlDsa44 batchValidateMlDsa44 =
       new PQPrecompiledContracts.BatchValidateMlDsa44();
+  private static final PQPrecompiledContracts.VerifyMlDsa65 verifyMlDsa65 =
+      new PQPrecompiledContracts.VerifyMlDsa65();
+  private static final PQPrecompiledContracts.BatchValidateMlDsa65 batchValidateMlDsa65 =
+      new PQPrecompiledContracts.BatchValidateMlDsa65();
   private static final PQPrecompiledContracts.ValidateMultiPQSig validateMultiPqSig =
       new PQPrecompiledContracts.ValidateMultiPQSig();
 
@@ -255,6 +259,12 @@ public class PrecompiledContracts {
   private static final DataWord batchValidateMlDsa44Addr = new DataWord(
       "0000000000000000000000000000000000000000000000000000000002000019");
 
+  private static final DataWord verifyMlDsa65Addr = new DataWord(
+      "000000000000000000000000000000000000000000000000000000000200001d");
+
+  private static final DataWord batchValidateMlDsa65Addr = new DataWord(
+      "000000000000000000000000000000000000000000000000000000000200001e");
+
   // 0x0200001a: algorithm-agnostic Permission multi-sign — accepts ECDSA and any
   // registered PQ scheme (Falcon-512, ML-DSA-44, ...) against the same
   // Permission.keys[] in one call, dispatched by an explicit per-entry scheme
@@ -355,7 +365,7 @@ public class PrecompiledContracts {
     // so it is available whenever ANY registered PQ scheme is active. Per-entry
     // runtime checks inside the precompile still reject scheme tags whose
     // proposal hasn't passed.
-    if (VMConfig.allowFnDsa512() || VMConfig.allowMlDsa44()) {
+    if (VMConfig.allowFnDsa512() || VMConfig.allowMlDsa44() || VMConfig.allowMlDsa65()) {
       if (address.equals(validateMultiPqSigAddr)) {
         return validateMultiPqSig;
       }
@@ -380,6 +390,15 @@ public class PrecompiledContracts {
       }
       if (address.equals(batchValidateMlDsa44Addr)) {
         return batchValidateMlDsa44;
+      }
+    }
+
+    if (VMConfig.allowMlDsa65()) {
+      if (address.equals(verifyMlDsa65Addr)) {
+        return verifyMlDsa65;
+      }
+      if (address.equals(batchValidateMlDsa65Addr)) {
+        return batchValidateMlDsa65;
       }
     }
 

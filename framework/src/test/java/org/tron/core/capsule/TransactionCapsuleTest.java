@@ -35,6 +35,7 @@ import org.tron.common.TestConstants;
 import org.tron.common.crypto.ECKey;
 import org.tron.common.crypto.pqc.FNDSA512;
 import org.tron.common.crypto.pqc.MLDSA44;
+import org.tron.common.crypto.pqc.MLDSA65;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.es.ExecutorServiceManager;
 import org.tron.common.utils.ByteArray;
@@ -1230,6 +1231,37 @@ public class TransactionCapsuleTest extends BaseTest {
     } finally {
       continueValidation.countDown();
       ExecutorServiceManager.shutdownAndAwaitTermination(workers, "signature-cache-test");
+    }
+  }
+
+  @Test
+  public void mlDsa65TransferRequiresActiveProposal() throws Exception {
+    MLDSA65 key = new MLDSA65();
+    putAccountWithPQPermission(PQ_OWNER_HEX, key.getPublicKey(), key.getScheme());
+    Transaction tx = buildTransferTx(PQ_OWNER_HEX, 0);
+    TransactionCapsule signed = new TransactionCapsule(tx.toBuilder()
+        .addPqAuthSig(PQAuthSig.newBuilder().setScheme(key.getScheme())
+            .setPublicKey(ByteString.copyFrom(key.getPublicKey()))
+            .setSignature(ByteString.copyFrom(key.sign(txId(tx))))).build());
+    DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
+    long previous = store.getAllowMlDsa65();
+    try {
+      for (long mode : new long[]{0, 2}) {
+        store.saveAllowMlDsa65(mode);
+        Assert.assertThrows(ValidateSignatureException.class,
+            () -> signed.validateSignature(dbManager.getAccountStore(), store));
+      }
+      for (long mode : new long[]{1, 3}) {
+        store.saveAllowMlDsa65(mode);
+        Assert.assertTrue(signed.validateSignature(dbManager.getAccountStore(), store));
+        store.saveAllowMlDsa65(mode - 1);
+        Assert.assertThrows(ValidateSignatureException.class,
+            () -> signed.validateSignature(dbManager.getAccountStore(), store));
+        Assert.assertThrows(ValidateSignatureException.class,
+            () -> signed.validatePubSignature(dbManager.getAccountStore(), store));
+      }
+    } finally {
+      store.saveAllowMlDsa65(previous);
     }
   }
 }

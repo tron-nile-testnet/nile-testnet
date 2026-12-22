@@ -35,7 +35,7 @@ import org.tron.protos.Protocol.Permission.PermissionType;
 
 /**
  * Demo witness node with PQ block production. Scheme is selected via
- * {@code -Dpqc.scheme} (FN_DSA_512 or ML_DSA_44, default FN_DSA_512) and must
+ * {@code -Dpqc.scheme} (FN_DSA_512, ML_DSA_44 or ML_DSA_65, default FN_DSA_512) and must
  * match what {@link PQClient} / {@link PQFullNode} use.
  *
  * Starts an in-process TRON node configured with a PQC witness keypair and
@@ -184,7 +184,7 @@ public class PQWitnessNode {
    * <p>{@code userPubs} carries one public key per registered PQ scheme; the
    * owner permission is built as a multi-key permission with threshold 1, so
    * a single signature under any included scheme satisfies it. This lets
-   * PQTxSender send transactions signed by either FN-DSA-512 or ML-DSA-44
+   * PQTxSender send transactions signed by any registered PQ scheme
    * against the same on-chain account.
    */
   static void installPQGenesisState(Manager db, ChainBaseManager chain,
@@ -195,7 +195,9 @@ public class PQWitnessNode {
     // Activate every registered PQ scheme so transactions signed under any of
     // them are accepted by the verifier.
     for (PQScheme scheme : PQSchemeRegistry.registeredSchemes()) {
-      if (scheme == PQScheme.ML_DSA_44) {
+      if (scheme == PQScheme.ML_DSA_65) {
+        db.getDynamicPropertiesStore().saveAllowMlDsa65(3L);
+      } else if (scheme == PQScheme.ML_DSA_44) {
         db.getDynamicPropertiesStore().saveAllowMlDsa44(1L);
       } else if (scheme == PQScheme.FN_DSA_512) {
         db.getDynamicPropertiesStore().saveAllowFnDsa512(1L);

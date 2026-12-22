@@ -248,7 +248,7 @@ public class WitnessInitializer {
    * Build a keypair from the JSON file's {@code privateKey} (and {@code publicKey})
    * fields. Whether {@code publicKey} is required depends on the scheme:
    * <ul>
-   *   <li>recoverable (ML-DSA-44): {@code privateKey} only — the public key is
+   *   <li>recoverable (ML-DSA): {@code privateKey} only — the public key is
    *       derived from it, so {@code publicKey} must be omitted;</li>
    *   <li>non-recoverable (Falcon-512): both {@code privateKey} and
    *       {@code publicKey}, verified to form a keypair via a sign+verify probe.</li>
@@ -266,7 +266,7 @@ public class WitnessInitializer {
     boolean hasPub = StringUtils.isNotBlank(rawPub);
 
     if (PQSchemeRegistry.canDerivePublicKey(scheme)) {
-      // ML-DSA-44: derive the public key from the private key.
+      // ML-DSA: derive the public key from the private key.
       // publicKey is optional; when present it is verified to match the derived value.
       byte[] pubBytes;
       try {
