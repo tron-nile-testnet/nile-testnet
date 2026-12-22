@@ -273,6 +273,9 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   private static final byte[] MAX_BLOCK_SIZE = "MAX_BLOCK_SIZE".getBytes();
 
+  // The highest block size limit ever in effect. Blocks packed before the limit is lowered can
+  // still arrive on a fork and are still queried, so receiving blocks and querying history
+  // follow this value; only packing follows the current one.
   private static final byte[] HISTORY_HIGHEST_MAX_BLOCK_SIZE =
       "HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes();
 
@@ -3176,11 +3179,6 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
         .orElse((long) BLOCK_SIZE);
   }
 
-  /**
-   * Returns the highest block size limit ever in effect. Blocks packed before the limit is
-   * lowered can still arrive on a fork and are still queried, so receiving blocks and querying
-   * history follow this value; only packing follows the current one.
-   */
   public long getHistoryHighestMaxBlockSize() {
     return Optional.ofNullable(getUnchecked(HISTORY_HIGHEST_MAX_BLOCK_SIZE))
         .map(BytesCapsule::getData)

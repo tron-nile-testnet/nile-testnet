@@ -76,9 +76,9 @@ public class Parameter {
     public static final int MAX_VOTE_NUMBER = 30;
     public static final int SOLIDIFIED_THRESHOLD = 70; // 70%
     public static final int PRIVATE_KEY_LENGTH = 64;
-    public static final int BLOCK_SIZE = 2_000_000;
+    public static final int BLOCK_SIZE = 2_000_000; // 2 MB
     // Upper bound of the MAX_BLOCK_SIZE proposal; BLOCK_SIZE is its default and lower bound.
-    public static final int MAX_BLOCK_SIZE_LIMIT = 20_000_000;
+    public static final int MAX_BLOCK_SIZE_LIMIT = 20_000_000; // 20 MB
     public static final long CLOCK_MAX_DELAY = 3600000; // 3600 * 1000 ms
     public static final int BLOCK_PRODUCE_TIMEOUT_PERCENT = 50; // 50%
     public static final long PRECISION = 1_000_000;
