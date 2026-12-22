@@ -1759,6 +1759,11 @@ public class Wallet {
         .build());
 
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
+        .setKey("getPqSignatureBandwidthFactor")
+        .setValue(dbManager.getDynamicPropertiesStore().getPqSignatureBandwidthFactor())
+        .build());
+
+    builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
         .setKey("getAllowOptimizeTvmStorage")
         .setValue(dbManager.getDynamicPropertiesStore().getAllowOptimizeTvmStorage())
         .build());

@@ -15,6 +15,7 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.function.ThrowingRunnable;
+import org.mockito.Mockito;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
 import org.tron.common.utils.ByteArray;
@@ -1042,18 +1043,12 @@ public class ProposalUtilTest extends BaseTest {
 
   @Test
   public void blockVersionCheck() {
-    // Block version 40 advertises VERSION_4_8_3_PQ1: the CLOSE_EXCHANGE
-    // fork is live-ready. Activation still requires the 80% witness fork voting of
-    // VERSION_4_8_3_PQ1, and closing exchanges additionally requires a committee proposal, so
-    // the version bump alone does not change consensus behaviour.
-    Assert.assertEquals(41, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(40, ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue());
+    Assert.assertEquals(41, ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
+    Assert.assertEquals(42, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(Parameter.ChainConstant.BLOCK_VERSION,
-        ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
-    // The previous hard fork stays strictly below the advertised block version.
-    Assert.assertTrue("VERSION_4_8_2_4_PQ1 must be below BLOCK_VERSION",
-        ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue()
-            < Parameter.ChainConstant.BLOCK_VERSION);
+        ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue());
+    Assert.assertEquals(1005L, ProposalType.PQ_SIGNATURE_BANDWIDTH_FACTOR.getCode());
   }
 
   @Test
@@ -1173,5 +1168,33 @@ public class ProposalUtilTest extends BaseTest {
       Assert.fail("Should pass when toggling 1 -> 0: " + e.getMessage());
     }
     dynamicPropertiesStore.saveAllowMlDsa44(0L);
+  }
+
+  @Test
+  public void pqSignatureBandwidthFactorRequiresPq2() throws Exception {
+    long code = ProposalType.PQ_SIGNATURE_BANDWIDTH_FACTOR.getCode();
+    ForkController fork = Mockito.mock(ForkController.class);
+    assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, 50));
+    Mockito.when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)).thenReturn(true);
+    for (long invalid : new long[]{-1, 100_001, Long.MAX_VALUE}) {
+      assertThrows(ContractValidateException.class,
+          () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, invalid));
+    }
+    long previous = dynamicPropertiesStore.getPqSignatureBandwidthFactor();
+    assertEquals(100, previous);
+    try {
+      for (long factor : new long[]{0, 50, 101, 100_000, 100}) {
+        ProposalUtil.validator(dynamicPropertiesStore, fork, code, factor);
+        ProposalCapsule proposal = new ProposalCapsule(Protocol.Proposal.newBuilder()
+            .putParameters(code, factor).build());
+        Assert.assertTrue(ProposalService.process(dbManager, proposal));
+        assertEquals(factor, dynamicPropertiesStore.getPqSignatureBandwidthFactor());
+        assertThrows(ContractValidateException.class,
+            () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, factor));
+      }
+    } finally {
+      dynamicPropertiesStore.savePqSignatureBandwidthFactor(previous);
+    }
   }
 }

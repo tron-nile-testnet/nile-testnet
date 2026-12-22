@@ -29,6 +29,7 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.springframework.stereotype.Component;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
+import org.tron.core.db.BandwidthProcessor;
 import org.tron.core.exception.PermissionException;
 import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.protos.Protocol.PQScheme;
@@ -174,7 +175,7 @@ public class TransactionUtil {
    * Estimate the bandwidth a delegate-resource transaction consumes. The base cost
    * ({@link org.tron.core.config.Parameter.ChainConstant#DELEGATE_COST_BASE_SIZE}) assumes an
    * ECDSA signature. When {@code pqScheme} is a registered post-quantum scheme, the much larger
-   * PQAuthSig wire size is added on top so the estimate stays an upper bound for PQ accounts;
+   * weighted PQAuthSig wire size is added so the estimate stays an upper bound for PQ accounts;
    * {@code null} / {@code UNKNOWN_PQ_SCHEME} keeps the ECDSA-sized estimate unchanged.
    */
   public static long estimateConsumeBandWidthSize(DynamicPropertiesStore dps, long balance,
@@ -198,7 +199,8 @@ public class TransactionUtil {
 
     long pqOverhead = 0L;
     if (PQSchemeRegistry.contains(pqScheme)) {
-      pqOverhead = PQSchemeRegistry.computePQAuthSigWireSize(pqScheme);
+      pqOverhead = BandwidthProcessor.calculatePqSignatureBandwidth(
+          PQSchemeRegistry.computePQAuthSigWireSize(pqScheme), dps.getPqSignatureBandwidthFactor());
     }
 
     return DELEGATE_COST_BASE_SIZE + addSize + pqOverhead;

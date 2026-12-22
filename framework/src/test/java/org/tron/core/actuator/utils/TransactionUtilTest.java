@@ -472,6 +472,26 @@ public class TransactionUtilTest extends BaseTest {
   }
 
   @Test
+  public void pqDelegateEstimateScalesOnlyTheSignatureReserve() {
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    long previous = store.getPqSignatureBandwidthFactor();
+    long base = TransactionUtil.estimateConsumeBandWidthSize(store, 100);
+    try {
+      for (long factor : new long[]{0, 33, 101, 100_000}) {
+        store.savePqSignatureBandwidthFactor(factor);
+        assertEquals(base, TransactionUtil.estimateConsumeBandWidthSize(store, 100));
+        for (PQScheme scheme : PQSchemeRegistry.registeredSchemes()) {
+          long reserve = PQSchemeRegistry.computePQAuthSigWireSize(scheme);
+          long expected = base + (reserve * factor + 99) / 100;
+          assertEquals(expected, TransactionUtil.estimateConsumeBandWidthSize(store, 100, scheme));
+        }
+      }
+    } finally {
+      store.savePqSignatureBandwidthFactor(previous);
+    }
+  }
+
+  @Test
   public void testConcurrentToString() throws InterruptedException {
     Transaction.Builder builder = Transaction.newBuilder();
     TransactionCapsule trx = new TransactionCapsule(builder.build());

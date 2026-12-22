@@ -422,6 +422,10 @@ public class ProposalService extends ProposalUtil {
           manager.getDynamicPropertiesStore().saveAllowMlDsa44(entry.getValue());
           break;
         }
+        case PQ_SIGNATURE_BANDWIDTH_FACTOR: {
+          manager.getDynamicPropertiesStore().savePqSignatureBandwidthFactor(entry.getValue());
+          break;
+        }
         case ALLOW_OPTIMIZE_TVM_STORAGE: {
           manager.getDynamicPropertiesStore().saveAllowOptimizeTvmStorage(entry.getValue());
           break;
