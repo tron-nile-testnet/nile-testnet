@@ -84,6 +84,26 @@ public class BlockSizeLimitTest {
   }
 
   @Test
+  public void blockQueryResponseLimitFitsAFullBlock() {
+    int configured = 26_214_400;
+    // At BLOCK_SIZE every configured limit is kept, even one below 2.5 times the block.
+    BlockSizeLimit.update(BLOCK_SIZE);
+    assertEquals(configured, BlockSizeLimit.getBlockQueryResponseLimit(configured));
+    assertEquals(1_000_000, BlockSizeLimit.getBlockQueryResponseLimit(1_000_000));
+
+    BlockSizeLimit.update(10_000_000);
+    assertEquals(configured, BlockSizeLimit.getBlockQueryResponseLimit(configured));
+    assertEquals(25_000_000, BlockSizeLimit.getBlockQueryResponseLimit(1_000_000));
+
+    BlockSizeLimit.update(MAX_BLOCK_SIZE_LIMIT);
+    assertEquals(50_000_000, BlockSizeLimit.getBlockQueryResponseLimit(configured));
+    // A larger configured limit is kept, and so is no limit.
+    assertEquals(60_000_000, BlockSizeLimit.getBlockQueryResponseLimit(60_000_000));
+    assertEquals(0, BlockSizeLimit.getBlockQueryResponseLimit(0));
+    assertEquals(-1, BlockSizeLimit.getBlockQueryResponseLimit(-1));
+  }
+
+  @Test
   public void scaleByBlockSizeKeepsTheBytesCovered() {
     assertEquals(100, BlockSizeLimit.scaleByBlockSize(100, BLOCK_SIZE));
     assertEquals(66, BlockSizeLimit.scaleByBlockSize(100, 3_000_000));

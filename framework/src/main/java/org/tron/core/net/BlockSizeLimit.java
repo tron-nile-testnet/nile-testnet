@@ -80,6 +80,21 @@ public final class BlockSizeLimit {
   }
 
   /**
+   * JSON-RPC response limit for a block query. At BLOCK_SIZE it is the configured limit; above
+   * BLOCK_SIZE it is at least 2.5 times the block size limit, since a block with full
+   * transactions takes about 2.1 times its size in JSON (signatures, public keys and call data
+   * are hex-encoded). A configured limit of zero or less means no limit and is kept.
+   */
+  public static int getBlockQueryResponseLimit(int configured) {
+    long blockSize = maxBlockSize;
+    if (configured <= 0 || blockSize <= BLOCK_SIZE) {
+      return configured;
+    }
+    return (int) StrictMathWrapper.min(Integer.MAX_VALUE,
+        StrictMathWrapper.max(configured, blockSize * 5 / 2));
+  }
+
+  /**
    * Scales a count of blocks at the default limit to blocks at {@code blockSize}, keeping the
    * bytes they cover the same.
    */

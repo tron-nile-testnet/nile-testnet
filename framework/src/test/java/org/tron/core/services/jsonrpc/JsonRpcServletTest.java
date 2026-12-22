@@ -20,6 +20,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -33,6 +34,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.common.base.Strings;
 import com.googlecode.jsonrpc4j.JsonRpcMethod;
 import com.googlecode.jsonrpc4j.JsonRpcServer;
 import java.io.IOException;
@@ -56,6 +58,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.core.Constant;
+import org.tron.core.net.BlockSizeLimit;
 
 public class JsonRpcServletTest {
 
@@ -1229,6 +1232,38 @@ public class JsonRpcServletTest {
   }
 
   @Test
+  public void blockQuery_usesTheBlockQueryResponseLimit() throws Exception {
+    CommonParameter.getInstance().jsonRpcMaxResponseSize = 50;
+    // Above BLOCK_SIZE a block query may return 2.5 times the limit: 6,000,000 bytes.
+    BlockSizeLimit.update(2_400_000);
+    try {
+      byte[] response = jsonResponseOfSize(80);
+      stubResponse(response);
+      for (String method : new String[] {"eth_getBlockByNumber", "eth_getBlockByHash"}) {
+        MockHttpServletResponse resp = doPost(
+            withEnvelope("{\"method\":\"" + method + "\",\"id\":1}"));
+        assertArrayEquals(method, response, resp.getContentAsByteArray());
+      }
+
+      // Other methods and batches keep the configured limit.
+      assertResponseTooLarge(MAPPER.readTree(doPost(
+          withEnvelope("{\"method\":\"eth_getLogs\",\"id\":1}")).getContentAsByteArray()));
+      JsonNode batch = MAPPER.readTree(doPost(
+          "[{\"jsonrpc\":\"2.0\",\"method\":\"eth_getBlockByNumber\",\"id\":1}]")
+          .getContentAsByteArray());
+      assertResponseTooLarge(batch.get(0));
+
+      // A block query above 2.5 times the limit is still rejected.
+      stubResponse(jsonResponseOfSize(6_000_001));
+      assertResponseTooLarge(MAPPER.readTree(doPost(
+          withEnvelope("{\"method\":\"eth_getBlockByNumber\",\"id\":1}"))
+          .getContentAsByteArray()));
+    } finally {
+      BlockSizeLimit.update(BLOCK_SIZE);
+    }
+  }
+
+  @Test
   public void batchResponseBuffer_usesRemainingBudgetForSingleByteWrites() throws Exception {
     byte[] response = successResponse(1);
     // Both responses fit individually; the second exceeds the batch budget by one comma.
@@ -2023,6 +2058,25 @@ public class JsonRpcServletTest {
     MockHttpServletRequest request = new MockHttpServletRequest("POST", "/jsonrpc");
     request.setContent(body.getBytes(StandardCharsets.UTF_8));
     servlet.callDoPost(request, response);
+  }
+
+  private void stubResponse(byte[] response) throws IOException {
+    doAnswer(inv -> {
+      OutputStream out = inv.getArgument(1);
+      out.write(response);
+      return 0;
+    }).when(mockRpcServer).handleRequest(any(InputStream.class), any(OutputStream.class));
+  }
+
+  private static byte[] jsonResponseOfSize(int size) {
+    String prefix = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"";
+    String suffix = "\"}";
+    return (prefix + Strings.repeat("a", size - prefix.length() - suffix.length()) + suffix)
+        .getBytes(StandardCharsets.UTF_8);
+  }
+
+  private static void assertResponseTooLarge(JsonNode response) {
+    assertEquals(-32003, response.get("error").get("code").asInt());
   }
 
   private static void assertParseError(String message, MockHttpServletResponse response)
