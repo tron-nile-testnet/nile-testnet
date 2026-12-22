@@ -131,7 +131,7 @@ public class ProtoUtilTest {
   }
 
   @Test
-  public void uncompressUsesTheConfiguredMessageLimit() throws Exception {
+  public void uncompressUsesTheLargestConfiguredLimit() throws Exception {
     Connect.CompressMessage message =
         ProtoUtil.compressMessage(new byte[Parameter.MAX_MESSAGE_LENGTH]);
     Assert.assertEquals(Connect.CompressMessage.CompressType.snappy, message.getType());
@@ -142,7 +142,7 @@ public class ProtoUtilTest {
           () -> ProtoUtil.uncompressMessage(message));
       Assert.assertEquals(P2pException.TypeEnum.BIG_MESSAGE, e.getType());
 
-      Parameter.p2pConfig.setMaxMessageLength(Parameter.MAX_MESSAGE_LENGTH + 1);
+      Parameter.p2pConfig.setMaxMessageLength((byte) 2, Parameter.MAX_MESSAGE_LENGTH + 1);
       Assert.assertEquals(Parameter.MAX_MESSAGE_LENGTH,
           ProtoUtil.uncompressMessage(message).length);
     } finally {

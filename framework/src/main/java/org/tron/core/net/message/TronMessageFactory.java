@@ -13,14 +13,10 @@ import org.tron.core.net.message.handshake.HelloMessage;
 import org.tron.core.net.message.pbft.PbftCommitMessage;
 import org.tron.core.net.message.sync.ChainInventoryMessage;
 import org.tron.core.net.message.sync.SyncBlockChainMessage;
-import org.tron.p2p.base.Parameter;
 
 public class TronMessageFactory {
 
   private static final String DATA_LEN = ", len=";
-
-  // The p2p layer rejects a decompressed message of MAX_MESSAGE_LENGTH bytes or more by default.
-  private static final int DEFAULT_MAX_MESSAGE_SIZE = Parameter.MAX_MESSAGE_LENGTH - 1;
 
   public static TronMessage create(byte[] data) throws Exception {
     boolean isException = false;
@@ -33,7 +29,6 @@ public class TronMessageFactory {
             "hello message size " + (data.length - 1) + " exceeds "
                 + HelloMessage.MAX_HELLO_MESSAGE_SIZE);
       }
-      checkMessageSize(type, data.length);
       byte[] rawData = ArrayUtils.subarray(data, 1, data.length);
       return create(type, rawData);
     } catch (final P2pException e) {
@@ -78,18 +73,6 @@ public class TronMessageFactory {
       default:
         throw new P2pException(P2pException.TypeEnum.NO_SUCH_MESSAGE,
             receivedTypes.toString() + DATA_LEN + packed.length);
-    }
-  }
-
-  /**
-   * Rejects a message other than a block, type byte included, that exceeds the default p2p limit,
-   * before its body is copied or parsed. The block size limit raises the p2p limit for blocks
-   * only, and {@link BlockMessage} checks a block against the block size limit itself.
-   */
-  static void checkMessageSize(byte type, int size) throws P2pException {
-    if (type != MessageTypes.BLOCK.asByte() && size > DEFAULT_MAX_MESSAGE_SIZE) {
-      throw new P2pException(P2pException.TypeEnum.BAD_MESSAGE,
-          "type=" + type + DATA_LEN + size + " exceeds " + DEFAULT_MAX_MESSAGE_SIZE);
     }
   }
 }

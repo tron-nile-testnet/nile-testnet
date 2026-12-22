@@ -3,6 +3,7 @@ package org.tron.core.db;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyByte;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
@@ -2094,7 +2095,8 @@ public class ManagerTest extends BaseMethodTest {
 
       // A failed refresh is logged and does not fail the block that was applied.
       P2pConfig failing = mock(P2pConfig.class);
-      doThrow(new IllegalStateException("closed")).when(failing).setMaxMessageLength(anyInt());
+      doThrow(new IllegalStateException("closed")).when(failing)
+          .setMaxMessageLength(anyByte(), anyInt());
       CommonParameter.getInstance().p2pConfig = failing;
       dbManager.pushBlock(next);
       Assert.assertEquals(next.getBlockId(), chainManager.getHeadBlockId());

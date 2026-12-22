@@ -13,7 +13,6 @@ public class PbftMessageFactory {
   public static PbftBaseMessage create(byte[] data) throws Exception {
     try {
       byte type = data[0];
-      TronMessageFactory.checkMessageSize(type, data.length);
       byte[] rawData = ArrayUtils.subarray(data, 1, data.length);
       return create(type, rawData);
     } catch (final P2pException e) {

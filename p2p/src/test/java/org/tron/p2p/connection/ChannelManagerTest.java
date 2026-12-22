@@ -11,6 +11,7 @@ import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -37,6 +38,7 @@ import org.tron.p2p.connection.message.Message;
 import org.tron.p2p.connection.message.MessageType;
 import org.tron.p2p.connection.message.detect.StatusMessage;
 import org.tron.p2p.connection.message.handshake.HelloMessage;
+import org.tron.p2p.exception.P2pException;
 import org.tron.p2p.protos.Connect;
 import org.tron.p2p.protos.Discover;
 
@@ -404,6 +406,61 @@ public class ChannelManagerTest {
     Assert.assertNull(channel.getHelloMessage());
     Assert.assertFalse(channel.isFinishHandshake());
     Assert.assertTrue(ChannelManager.getAllChannels().isEmpty());
+  }
+
+  @Test
+  public void onlyTheRaisedTypeExceedsTheDefaultMessageLimit() throws Exception {
+    byte raised = 0x02;
+    byte other = 0x03;
+    byte ping = MessageType.KEEP_ALIVE_PING.getType();
+    int limit = Parameter.MAX_MESSAGE_LENGTH * 2;
+    List<Integer> delivered = new ArrayList<>();
+    P2pEventHandler handler = new P2pEventHandler() {
+      @Override
+      public void onMessage(Channel channel, byte[] data) {
+        delivered.add(data.length);
+      }
+    };
+    Channel channel = new Channel();
+    channel.setFinishHandshake(true);
+    Map<Byte, P2pEventHandler> previousHandlerMap = Parameter.handlerMap;
+    Parameter.handlerMap = new HashMap<>();
+    Parameter.handlerMap.put(raised, handler);
+    Parameter.handlerMap.put(other, handler);
+    try {
+      for (byte type : new byte[]{raised, other, ping}) {
+        assertTooBig(channel, type, Parameter.MAX_MESSAGE_LENGTH);
+      }
+
+      Parameter.p2pConfig.setMaxMessageLength(raised, limit);
+      receive(channel, raised, limit - 1);
+      receive(channel, other, Parameter.MAX_MESSAGE_LENGTH - 1);
+      Assert.assertEquals(Arrays.asList(limit - 1, Parameter.MAX_MESSAGE_LENGTH - 1), delivered);
+
+      assertTooBig(channel, raised, limit);
+      for (byte type : new byte[]{other, ping}) {
+        P2pException e = assertTooBig(channel, type, Parameter.MAX_MESSAGE_LENGTH);
+        // Decompression admits it, so the limit of its type is what rejects it.
+        Assert.assertTrue(e.getMessage(), e.getMessage().contains("type:" + type));
+      }
+      Assert.assertEquals(2, delivered.size());
+    } finally {
+      Parameter.handlerMap = previousHandlerMap;
+    }
+  }
+
+  private static P2pException assertTooBig(Channel channel, byte type, int length) {
+    P2pException e = Assert.assertThrows(P2pException.class, () -> receive(channel, type, length));
+    Assert.assertEquals(P2pException.TypeEnum.BIG_MESSAGE, e.getType());
+    return e;
+  }
+
+  // Compresses, decompresses and dispatches a message, as the two ends of a connection do.
+  private static void receive(Channel channel, byte type, int length) throws Exception {
+    byte[] message = new byte[length];
+    message[0] = type;
+    ChannelManager.processMessage(channel,
+        UpgradeController.decodeReceiveData(1, UpgradeController.codeSendData(1, message)));
   }
 
   @Test

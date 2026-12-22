@@ -81,7 +81,7 @@ public class P2pProtobufVarint32FrameDecoder extends ByteToMessageDecoder {
     int preIndex = in.readerIndex();
     int length = readRawVarint32(in);
     int maxLength = channel.isFinishHandshake()
-        ? Parameter.getMaxMessageLength() : Parameter.MAX_PRE_HANDSHAKE_LENGTH;
+        ? Parameter.getMaxFrameLength() : Parameter.MAX_PRE_HANDSHAKE_LENGTH;
     if (length >= maxLength) {
       logger.warn("Receive a big msg or not encoded msg, host : {}, msg length is : {}, limit : {}",
           ctx.channel().remoteAddress(), length, maxLength);

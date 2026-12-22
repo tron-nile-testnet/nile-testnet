@@ -6,6 +6,7 @@ import static org.tron.core.config.Parameter.NetConstants.MAX_BLOCK_FETCH_PER_PE
 
 import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.parameter.CommonParameter;
+import org.tron.core.net.message.MessageTypes;
 import org.tron.p2p.P2pConfig;
 import org.tron.p2p.base.Parameter;
 
@@ -30,12 +31,12 @@ public final class BlockSizeLimit {
   private BlockSizeLimit() {
   }
 
-  /** Sets the limit and applies it to the p2p frame limit. */
+  /** Sets the limit and raises the p2p limit of block messages, and of no other type, with it. */
   public static void update(long size) {
     historyHighestMaxBlockSize = size;
     P2pConfig config = CommonParameter.getInstance().getP2pConfig();
     if (config != null) {
-      config.setMaxMessageLength(getMaxMessageLength());
+      config.setMaxMessageLength(MessageTypes.BLOCK.asByte(), getMaxBlockFrameLength());
     }
   }
 
@@ -44,8 +45,8 @@ public final class BlockSizeLimit {
     return (int) (historyHighestMaxBlockSize + ONE_THOUSAND);
   }
 
-  /** The p2p default frame limit, raised when a block message no longer fits in it. */
-  public static int getMaxMessageLength() {
+  /** The p2p limit of a block message: the default, raised when a block no longer fits in it. */
+  public static int getMaxBlockFrameLength() {
     return StrictMathWrapper.max(Parameter.MAX_MESSAGE_LENGTH,
         getMaxBlockMessageSize() + FRAME_OVERHEAD);
   }

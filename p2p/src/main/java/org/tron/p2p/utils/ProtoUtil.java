@@ -45,7 +45,7 @@ public class ProtoUtil {
       return data;
     }
 
-    int maxLength = Parameter.getMaxMessageLength();
+    int maxLength = Parameter.getMaxFrameLength();
     int length = Snappy.uncompressedLength(data);
     if (length >= maxLength) {
       throw new P2pException(P2pException.TypeEnum.BIG_MESSAGE,

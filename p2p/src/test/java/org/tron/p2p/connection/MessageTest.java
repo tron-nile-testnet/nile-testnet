@@ -3,9 +3,6 @@ package org.tron.p2p.connection;
 import static org.tron.p2p.base.Parameter.NETWORK_TIME_DIFF;
 
 import com.google.protobuf.ByteString;
-import com.google.protobuf.CodedOutputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -118,40 +115,6 @@ public class MessageTest {
     } catch (P2pException e) {
       Assert.assertEquals(TypeEnum.NO_SUCH_MESSAGE, e.getType());
     }
-  }
-
-  @Test
-  public void testDefaultLimitWhenTheFrameLimitIsRaised() throws Exception {
-    Parameter.p2pConfig.setMaxMessageLength(20_002_000);
-    try {
-      Message atLimit = Message.parse(pingOfSize(Parameter.MAX_MESSAGE_LENGTH - 1));
-      Assert.assertEquals(MessageType.KEEP_ALIVE_PING, atLimit.getType());
-      try {
-        Message.parse(pingOfSize(Parameter.MAX_MESSAGE_LENGTH));
-        Assert.fail("a p2p message reaching the default limit must be rejected");
-      } catch (P2pException e) {
-        Assert.assertEquals(TypeEnum.BAD_MESSAGE, e.getType());
-      }
-    } finally {
-      Parameter.p2pConfig.setMaxMessageLength(Parameter.MAX_MESSAGE_LENGTH);
-    }
-  }
-
-  // A valid ping padded to the given size by an unknown bytes field, which parsing discards.
-  private static byte[] pingOfSize(int size) throws IOException {
-    byte[] keepAlive = KeepAliveMessage.newBuilder()
-        .setTimestamp(System.currentTimeMillis()).build().toByteArray();
-    // Type byte, keep-alive body, one-byte tag and four-byte length of the padding field.
-    int padding = size - 1 - keepAlive.length - 1 - 4;
-    ByteArrayOutputStream out = new ByteArrayOutputStream(size);
-    out.write(MessageType.KEEP_ALIVE_PING.getType());
-    out.write(keepAlive);
-    CodedOutputStream coded = CodedOutputStream.newInstance(out);
-    coded.writeByteArray(15, new byte[padding]);
-    coded.flush();
-    byte[] data = out.toByteArray();
-    Assert.assertEquals(size, data.length);
-    return data;
   }
 
   @Test

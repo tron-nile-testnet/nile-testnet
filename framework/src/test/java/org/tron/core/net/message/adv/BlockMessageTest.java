@@ -121,6 +121,26 @@ public class BlockMessageTest {
   }
 
   @Test
+  public void rawSizeLimitFollowsTheBlockSizeLimit() throws Exception {
+    BlockSizeLimit.update(5_000_000L);
+    try (MockedStatic<Message> messages = mockStatic(Message.class, CALLS_REAL_METHODS)) {
+      messages.when(Message::isFilter).thenReturn(false);
+      int limit = BlockSizeLimit.getMaxBlockMessageSize();
+      // The two tags and two four-byte lengths add ten bytes at this size.
+      Block block = Block.newBuilder().setBlockHeader(BlockHeader.newBuilder()
+          .setWitnessSignature(ByteString.copyFrom(new byte[limit - 10]))).build();
+      assertEquals(5_001_000, block.getSerializedSize());
+      assertEquals(block, new BlockMessage(block.toByteArray()).getBlockCapsule().getInstance());
+
+      P2pException exception = assertThrows(P2pException.class,
+          () -> new BlockMessage(new byte[limit + 1]));
+      assertEquals("block size over limit", exception.getMessage());
+    } finally {
+      BlockSizeLimit.update(BLOCK_SIZE);
+    }
+  }
+
+  @Test
   public void transactionCountBoundaryIsAccepted() throws Exception {
     try (MockedStatic<Message> messages = mockStatic(Message.class, CALLS_REAL_METHODS)) {
       messages.when(Message::isFilter).thenReturn(false);

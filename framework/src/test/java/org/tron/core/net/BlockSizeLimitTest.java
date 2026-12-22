@@ -10,6 +10,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mockito;
 import org.tron.common.parameter.CommonParameter;
+import org.tron.core.net.message.MessageTypes;
 import org.tron.p2p.P2pConfig;
 import org.tron.p2p.base.Parameter;
 
@@ -39,20 +40,24 @@ public class BlockSizeLimitTest {
     BlockSizeLimit.update(BLOCK_SIZE);
 
     assertEquals(2_001_000, BlockSizeLimit.getMaxBlockMessageSize());
-    assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getMaxMessageLength());
+    assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getMaxBlockFrameLength());
     assertEquals(100, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(500, BlockSizeLimit.getMaxPendingBlocks(500));
     assertEquals(200, BlockSizeLimit.getFetchBlockTimeout(200));
     assertEquals(100, BlockSizeLimit.getFetchBlockTimeout(100));
-    Mockito.verify(config).setMaxMessageLength(Parameter.MAX_MESSAGE_LENGTH);
+    Mockito.verify(config)
+        .setMaxMessageLength(MessageTypes.BLOCK.asByte(), Parameter.MAX_MESSAGE_LENGTH);
+    Mockito.verifyNoMoreInteractions(config);
   }
 
   @Test
   public void derivedSizesFollowTheLimit() {
     BlockSizeLimit.update(5_000_000);
     assertEquals(5_001_000, BlockSizeLimit.getMaxBlockMessageSize());
-    // A 5 MB block message still fits in the default p2p frame limit.
-    assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getMaxMessageLength());
+    // A 5 MB block message still fits in the default p2p limit.
+    assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getMaxBlockFrameLength());
+    Mockito.verify(config)
+        .setMaxMessageLength(MessageTypes.BLOCK.asByte(), Parameter.MAX_MESSAGE_LENGTH);
     assertEquals(40, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(200, BlockSizeLimit.getMaxPendingBlocks(500));
     assertEquals(400, BlockSizeLimit.getFetchBlockTimeout(200));
@@ -62,8 +67,10 @@ public class BlockSizeLimitTest {
 
     BlockSizeLimit.update(MAX_BLOCK_SIZE_LIMIT);
     assertEquals(20_001_000, BlockSizeLimit.getMaxBlockMessageSize());
-    assertEquals(20_002_000, BlockSizeLimit.getMaxMessageLength());
-    Mockito.verify(config).setMaxMessageLength(20_002_000);
+    assertEquals(20_002_000, BlockSizeLimit.getMaxBlockFrameLength());
+    // Only the limit of block messages is raised.
+    Mockito.verify(config).setMaxMessageLength(MessageTypes.BLOCK.asByte(), 20_002_000);
+    Mockito.verifyNoMoreInteractions(config);
     assertEquals(10, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(50, BlockSizeLimit.getMaxPendingBlocks(500));
     // The smallest configurable sync cache, 50 blocks, still covers five.

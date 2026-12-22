@@ -316,6 +316,10 @@ public class ChannelManager {
     if (data == null || data.length == 0) {
       throw new P2pException(TypeEnum.EMPTY_MESSAGE, "");
     }
+    if (data.length >= Parameter.getMaxMessageLength(data[0])) {
+      throw new P2pException(TypeEnum.BIG_MESSAGE,
+          "type:" + data[0] + ", len:" + data.length);
+    }
     if (data[0] >= 0) {
       handMessage(channel, data);
       return;

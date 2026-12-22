@@ -110,9 +110,10 @@ public class P2pPreHandshakeFrameDecoderTest {
   }
 
   @Test
-  public void completedHandshakeUsesTheConfiguredFrameLimit() throws Exception {
+  public void completedHandshakeUsesTheLargestConfiguredLimit() throws Exception {
     int limit = Parameter.MAX_MESSAGE_LENGTH * 2;
-    Parameter.p2pConfig.setMaxMessageLength(limit);
+    Parameter.p2pConfig.setMaxMessageLength((byte) 2, limit);
+    Parameter.p2pConfig.setMaxMessageLength((byte) 3, limit - 1);
 
     TestChannel peer = newPeer();
     EmbeddedChannel socket = sockets.get(0);
