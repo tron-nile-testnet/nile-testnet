@@ -44,7 +44,7 @@ public class BlockMessage extends TronMessage {
   }
 
   private void precheck(byte[] data) throws IOException, P2pException {
-    if (data.length > BlockSizeLimit.getMaxHistoryBlockMessageSize()) {
+    if (data.length > BlockSizeLimit.getHistoryMaxBlockMessageSize()) {
       throw new P2pException(TypeEnum.BAD_MESSAGE, "block size over limit");
     }
     CodedInputStream input = CodedInputStream.newInstance(data);

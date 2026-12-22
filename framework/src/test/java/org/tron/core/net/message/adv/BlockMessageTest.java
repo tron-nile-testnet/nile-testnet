@@ -31,7 +31,7 @@ import org.tron.protos.Protocol.Transaction;
 
 public class BlockMessageTest {
 
-  private static final int MAX_BLOCK_MESSAGE_SIZE = BlockSizeLimit.getMaxHistoryBlockMessageSize();
+  private static final int MAX_BLOCK_MESSAGE_SIZE = BlockSizeLimit.getHistoryMaxBlockMessageSize();
 
   private static final int MAX_TRANSACTION_COUNT = 25_012;
 
@@ -122,10 +122,10 @@ public class BlockMessageTest {
 
   @Test
   public void rawSizeLimitFollowsTheBlockSizeLimit() throws Exception {
-    BlockSizeLimit.update(5_000_000L);
+    BlockSizeLimit.updateHistoryMaxBlockSize(5_000_000L);
     try (MockedStatic<Message> messages = mockStatic(Message.class, CALLS_REAL_METHODS)) {
       messages.when(Message::isFilter).thenReturn(false);
-      int limit = BlockSizeLimit.getMaxHistoryBlockMessageSize();
+      int limit = BlockSizeLimit.getHistoryMaxBlockMessageSize();
       // The two tags and two four-byte lengths add ten bytes at this size.
       Block block = Block.newBuilder().setBlockHeader(BlockHeader.newBuilder()
           .setWitnessSignature(ByteString.copyFrom(new byte[limit - 10]))).build();
@@ -136,7 +136,7 @@ public class BlockMessageTest {
           () -> new BlockMessage(new byte[limit + 1]));
       assertEquals("block size over limit", exception.getMessage());
     } finally {
-      BlockSizeLimit.update(BLOCK_SIZE);
+      BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
     }
   }
 
@@ -170,7 +170,7 @@ public class BlockMessageTest {
 
   @Test
   public void transactionCountLimitDoesNotFollowTheBlockSizeLimit() throws Exception {
-    BlockSizeLimit.update(MAX_BLOCK_SIZE_LIMIT);
+    BlockSizeLimit.updateHistoryMaxBlockSize(MAX_BLOCK_SIZE_LIMIT);
     try (MockedStatic<Message> messages = mockStatic(Message.class, CALLS_REAL_METHODS)) {
       messages.when(Message::isFilter).thenReturn(false);
       BlockMessage message = new BlockMessage(emptyTransactions(MAX_TRANSACTION_COUNT));
@@ -180,7 +180,7 @@ public class BlockMessageTest {
           () -> new BlockMessage(emptyTransactions(MAX_TRANSACTION_COUNT + 1)));
       assertEquals("block transaction count over limit", exception.getMessage());
     } finally {
-      BlockSizeLimit.update(BLOCK_SIZE);
+      BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
     }
   }
 

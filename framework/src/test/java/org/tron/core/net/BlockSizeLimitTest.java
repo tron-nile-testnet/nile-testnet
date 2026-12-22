@@ -31,15 +31,15 @@ public class BlockSizeLimitTest {
 
   @After
   public void tearDown() {
-    BlockSizeLimit.update(BLOCK_SIZE);
+    BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
     CommonParameter.getInstance().p2pConfig = previousConfig;
   }
 
   @Test
   public void defaultLimitKeepsTheFixedSizes() {
-    BlockSizeLimit.update(BLOCK_SIZE);
+    BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
 
-    assertEquals(2_001_000, BlockSizeLimit.getMaxHistoryBlockMessageSize());
+    assertEquals(2_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
     assertEquals(100, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(500, BlockSizeLimit.getMaxPendingBlocks(500));
     assertEquals(200, BlockSizeLimit.getFetchBlockTimeout(200));
@@ -51,8 +51,8 @@ public class BlockSizeLimitTest {
 
   @Test
   public void derivedSizesFollowTheLimit() {
-    BlockSizeLimit.update(5_000_000);
-    assertEquals(5_001_000, BlockSizeLimit.getMaxHistoryBlockMessageSize());
+    BlockSizeLimit.updateHistoryMaxBlockSize(5_000_000);
+    assertEquals(5_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
     // A 5 MB block message still fits in the default p2p limit.
     Mockito.verify(config)
         .setMaxMessageLength(MessageTypes.BLOCK.asByte(), Parameter.MAX_MESSAGE_LENGTH);
@@ -63,8 +63,8 @@ public class BlockSizeLimitTest {
     // A configured value above 400 ms is kept.
     assertEquals(1_000, BlockSizeLimit.getFetchBlockTimeout(1_000));
 
-    BlockSizeLimit.update(MAX_BLOCK_SIZE_LIMIT);
-    assertEquals(20_001_000, BlockSizeLimit.getMaxHistoryBlockMessageSize());
+    BlockSizeLimit.updateHistoryMaxBlockSize(MAX_BLOCK_SIZE_LIMIT);
+    assertEquals(20_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
     // Only the limit of block messages is raised.
     Mockito.verify(config).setMaxMessageLength(MessageTypes.BLOCK.asByte(), 20_002_000);
     Mockito.verifyNoMoreInteractions(config);
@@ -78,9 +78,9 @@ public class BlockSizeLimitTest {
   @Test
   public void oneSyncRequestStaysWithinThePeerWriteBudget() {
     for (long size = BLOCK_SIZE; size <= MAX_BLOCK_SIZE_LIMIT; size += 1_000_000) {
-      BlockSizeLimit.update(size);
+      BlockSizeLimit.updateHistoryMaxBlockSize(size);
       long requestBytes = (long) BlockSizeLimit.getSyncFetchPerPeer()
-          * BlockSizeLimit.getMaxHistoryBlockMessageSize();
+          * BlockSizeLimit.getHistoryMaxBlockMessageSize();
       assertTrue("limit " + size + " requests " + requestBytes + " bytes",
           requestBytes <= PEER_WRITE_BUDGET);
     }
@@ -90,15 +90,15 @@ public class BlockSizeLimitTest {
   public void blockQueryResponseLimitFitsAFullBlock() {
     int configured = 26_214_400;
     // At BLOCK_SIZE every configured limit is kept, even one below 2.5 times the block.
-    BlockSizeLimit.update(BLOCK_SIZE);
+    BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
     assertEquals(configured, BlockSizeLimit.getBlockQueryResponseLimit(configured));
     assertEquals(1_000_000, BlockSizeLimit.getBlockQueryResponseLimit(1_000_000));
 
-    BlockSizeLimit.update(10_000_000);
+    BlockSizeLimit.updateHistoryMaxBlockSize(10_000_000);
     assertEquals(configured, BlockSizeLimit.getBlockQueryResponseLimit(configured));
     assertEquals(25_000_000, BlockSizeLimit.getBlockQueryResponseLimit(1_000_000));
 
-    BlockSizeLimit.update(MAX_BLOCK_SIZE_LIMIT);
+    BlockSizeLimit.updateHistoryMaxBlockSize(MAX_BLOCK_SIZE_LIMIT);
     assertEquals(50_000_000, BlockSizeLimit.getBlockQueryResponseLimit(configured));
     // A larger configured limit is kept, and so is no limit.
     assertEquals(60_000_000, BlockSizeLimit.getBlockQueryResponseLimit(60_000_000));

@@ -1235,7 +1235,7 @@ public class JsonRpcServletTest {
   public void blockQuery_usesTheBlockQueryResponseLimit() throws Exception {
     CommonParameter.getInstance().jsonRpcMaxResponseSize = 50;
     // Above BLOCK_SIZE a block query may return 2.5 times the limit: 6,000,000 bytes.
-    BlockSizeLimit.update(2_400_000);
+    BlockSizeLimit.updateHistoryMaxBlockSize(2_400_000);
     try {
       byte[] response = jsonResponseOfSize(80);
       stubResponse(response);
@@ -1259,7 +1259,7 @@ public class JsonRpcServletTest {
           withEnvelope("{\"method\":\"eth_getBlockByNumber\",\"id\":1}"))
           .getContentAsByteArray()));
     } finally {
-      BlockSizeLimit.update(BLOCK_SIZE);
+      BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
     }
   }
 

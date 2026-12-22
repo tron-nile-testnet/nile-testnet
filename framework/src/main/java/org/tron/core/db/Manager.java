@@ -1506,7 +1506,7 @@ public class Manager {
    */
   private void refreshBlockSizeLimit() {
     try {
-      BlockSizeLimit.update(getDynamicPropertiesStore().getHistoryHighestMaxBlockSize());
+      BlockSizeLimit.updateHistoryMaxBlockSize(getDynamicPropertiesStore().getHistoryHighestMaxBlockSize());
     } catch (RuntimeException e) {
       logger.error("Refresh block size limit failed", e);
     }

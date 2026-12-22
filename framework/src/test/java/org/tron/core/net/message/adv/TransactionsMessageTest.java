@@ -113,7 +113,7 @@ public class TransactionsMessageTest {
         .addSignature(ByteString.copyFrom(new byte[2_100_000])).build();
     Transactions expected = Transactions.newBuilder().addTransactions(transaction).build();
     byte[] data = expected.toByteArray();
-    assertTrue(data.length > BlockSizeLimit.getMaxHistoryBlockMessageSize());
+    assertTrue(data.length > BlockSizeLimit.getHistoryMaxBlockMessageSize());
     assertTrue(data.length + 1 < Parameter.MAX_MESSAGE_LENGTH);
     try (MockedStatic<Message> messages = mockStatic(Message.class, CALLS_REAL_METHODS)) {
       messages.when(Message::isFilter).thenReturn(false);

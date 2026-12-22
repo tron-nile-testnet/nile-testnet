@@ -502,14 +502,14 @@ public class SyncServiceTest extends BaseMethodTest {
             ReflectUtils.getFieldObject(service, "blockWaitToProcess");
     try {
       // At 5 MB one request carries 40 blocks instead of 100.
-      BlockSizeLimit.update(5_000_000L);
+      BlockSizeLimit.updateHistoryMaxBlockSize(5_000_000L);
       ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
       Assert.assertEquals(40, peer.getSyncBlockRequested().size());
 
       peer.getSyncBlockRequested().clear();
       requestBlockIds.invalidateAll();
       ReflectUtils.setFieldValue(service, "maxRequestedBlockNum", 0L);
-      BlockSizeLimit.update(BLOCK_SIZE);
+      BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
       ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
       Assert.assertEquals(100, peer.getSyncBlockRequested().size());
 
@@ -521,15 +521,15 @@ public class SyncServiceTest extends BaseMethodTest {
         BlockCapsule.BlockId fillId = new BlockCapsule.BlockId(Sha256Hash.ZERO_HASH, 10000 + i);
         blockWaitToProcess.put(new UnparsedBlock(fillId, new byte[0]), peer);
       }
-      BlockSizeLimit.update(5_000_000L);
+      BlockSizeLimit.updateHistoryMaxBlockSize(5_000_000L);
       ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
       Assert.assertTrue(peer.getSyncBlockRequested().isEmpty());
 
-      BlockSizeLimit.update(BLOCK_SIZE);
+      BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
       ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
       Assert.assertEquals(100, peer.getSyncBlockRequested().size());
     } finally {
-      BlockSizeLimit.update(BLOCK_SIZE);
+      BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
       blockWaitToProcess.clear();
     }
   }

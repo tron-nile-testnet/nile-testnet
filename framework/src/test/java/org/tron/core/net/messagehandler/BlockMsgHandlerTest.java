@@ -367,7 +367,7 @@ public class BlockMsgHandlerTest extends BaseTest {
       Mockito.verify(adv, Mockito.never()).broadcast(any());
 
       // Once a MAX_BLOCK_SIZE proposal raises the limit, the same block is forwarded and processed.
-      BlockSizeLimit.update(5_000_000L);
+      BlockSizeLimit.updateHistoryMaxBlockSize(5_000_000L);
       delegate = witnessDelegate(false, block.getWitnessAddress());
       adv = Mockito.mock(AdvService.class);
       ingress = witnessHandler(delegate, adv, Mockito.mock(SyncService.class));
@@ -380,7 +380,7 @@ public class BlockMsgHandlerTest extends BaseTest {
       Mockito.verify(adv).broadcast(any(BlockMessage.class));
       Mockito.verify(delegate).processBlock(any(BlockCapsule.class), Mockito.eq(false));
     } finally {
-      BlockSizeLimit.update(Parameter.ChainConstant.BLOCK_SIZE);
+      BlockSizeLimit.updateHistoryMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
     }
   }
 
