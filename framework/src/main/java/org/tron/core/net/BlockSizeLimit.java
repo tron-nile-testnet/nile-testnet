@@ -23,7 +23,7 @@ public final class BlockSizeLimit {
   // Room for the message type byte and the p2p compression wrapper around a block message.
   private static final int P2P_OVERHEAD = ONE_THOUSAND;
 
-  // Fetch timeout tested with 5 MB and 10 MB blocks.
+  // Fetch timeout for block sizes between 2 MB and 10 MB.
   private static final long RAISED_FETCH_BLOCK_TIMEOUT = 400;
 
   private static volatile long historyMaxBlockSize = BLOCK_SIZE;
