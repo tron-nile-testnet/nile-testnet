@@ -31,7 +31,7 @@ import org.tron.protos.Protocol.Transaction;
 
 public class BlockMessageTest {
 
-  private static final int MAX_BLOCK_MESSAGE_SIZE = BlockSizeLimit.getMaxBlockMessageSize();
+  private static final int MAX_BLOCK_MESSAGE_SIZE = BlockSizeLimit.getMaxHistoryBlockMessageSize();
 
   private static final int MAX_TRANSACTION_COUNT = 25_012;
 
@@ -125,7 +125,7 @@ public class BlockMessageTest {
     BlockSizeLimit.update(5_000_000L);
     try (MockedStatic<Message> messages = mockStatic(Message.class, CALLS_REAL_METHODS)) {
       messages.when(Message::isFilter).thenReturn(false);
-      int limit = BlockSizeLimit.getMaxBlockMessageSize();
+      int limit = BlockSizeLimit.getMaxHistoryBlockMessageSize();
       // The two tags and two four-byte lengths add ten bytes at this size.
       Block block = Block.newBuilder().setBlockHeader(BlockHeader.newBuilder()
           .setWitnessSignature(ByteString.copyFrom(new byte[limit - 10]))).build();

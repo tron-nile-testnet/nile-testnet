@@ -21,7 +21,7 @@ import org.tron.p2p.base.Parameter;
 public final class BlockSizeLimit {
 
   // Room for the message type byte and the p2p compression wrapper around a block message.
-  private static final int FRAME_OVERHEAD = ONE_THOUSAND;
+  private static final int P2P_OVERHEAD = ONE_THOUSAND;
 
   // Fetch timeout tested with 5 MB and 10 MB blocks.
   private static final long RAISED_FETCH_BLOCK_TIMEOUT = 400;
@@ -31,24 +31,23 @@ public final class BlockSizeLimit {
   private BlockSizeLimit() {
   }
 
-  /** Sets the limit and raises the p2p limit of block messages, and of no other type, with it. */
+  /**
+   * Sets the limit. By default p2p rejects messages over 5 MB; when the block size limit exceeds
+   * 5 MB, the p2p limit is raised for blocks only.
+   */
   public static void update(long size) {
     historyHighestMaxBlockSize = size;
     P2pConfig config = CommonParameter.getInstance().getP2pConfig();
     if (config != null) {
-      config.setMaxMessageLength(MessageTypes.BLOCK.asByte(), getMaxBlockFrameLength());
+      config.setMaxMessageLength(MessageTypes.BLOCK.asByte(),
+          StrictMathWrapper.max(Parameter.MAX_MESSAGE_LENGTH,
+              getMaxHistoryBlockMessageSize() + P2P_OVERHEAD));
     }
   }
 
   /** Largest block message accepted from the network; 1,000 bytes cover the header. */
-  public static int getMaxBlockMessageSize() {
+  public static int getMaxHistoryBlockMessageSize() {
     return (int) (historyHighestMaxBlockSize + ONE_THOUSAND);
-  }
-
-  /** The p2p limit of a block message: the default, raised when a block no longer fits in it. */
-  public static int getMaxBlockFrameLength() {
-    return StrictMathWrapper.max(Parameter.MAX_MESSAGE_LENGTH,
-        getMaxBlockMessageSize() + FRAME_OVERHEAD);
   }
 
   /** Blocks per sync request; one request covers at most 100 default-size blocks of bytes. */

@@ -66,7 +66,7 @@ public class BlockMsgHandler implements TronMsgHandler {
     }
 
     if (blockCapsule.getInstance().getSerializedSize()
-        > BlockSizeLimit.getMaxBlockMessageSize()) {
+        > BlockSizeLimit.getMaxHistoryBlockMessageSize()) {
       logger.error("Receive bad block {} from peer {}, block size over limit",
               blockId, peer.getInetSocketAddress());
       throw new P2pException(TypeEnum.BAD_MESSAGE, "block size over limit");

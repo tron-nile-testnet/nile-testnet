@@ -2077,19 +2077,19 @@ public class ManagerTest extends BaseMethodTest {
     P2pConfig p2pConfig = CommonParameter.getInstance().getP2pConfig();
     try {
       Assert.assertEquals(Parameter.ChainConstant.BLOCK_SIZE + 1_000,
-          BlockSizeLimit.getMaxBlockMessageSize());
+          BlockSizeLimit.getMaxHistoryBlockMessageSize());
       BlockCapsule next;
       synchronized (dbManager) {
         // Produced and pushed here, as BlockHandleImpl.produce does.
         dbManager.pushBlock(dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE));
         Assert.assertEquals(5_000_000L, store.getMaxBlockSize());
-        Assert.assertEquals(5_001_000, BlockSizeLimit.getMaxBlockMessageSize());
+        Assert.assertEquals(5_001_000, BlockSizeLimit.getMaxHistoryBlockMessageSize());
 
         // Lowering the value leaves the network limit at the highest one.
         store.saveMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
         dbManager.pushBlock(dbManager.generateBlock(miner, time + 6000, Long.MAX_VALUE));
         Assert.assertEquals(Parameter.ChainConstant.BLOCK_SIZE, store.getMaxBlockSize());
-        Assert.assertEquals(5_001_000, BlockSizeLimit.getMaxBlockMessageSize());
+        Assert.assertEquals(5_001_000, BlockSizeLimit.getMaxHistoryBlockMessageSize());
         next = dbManager.generateBlock(miner, time + 9000, Long.MAX_VALUE);
       }
 
