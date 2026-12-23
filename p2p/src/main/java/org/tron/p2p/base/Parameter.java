@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntSupplier;
 import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 import org.tron.p2p.P2pConfig;
@@ -73,7 +74,7 @@ public class Parameter {
   public static int getMaxMessageLength(byte type) {
     P2pConfig config = p2pConfig;
     return config == null ? MAX_MESSAGE_LENGTH
-        : config.getMaxMessageLengths().getOrDefault(type, MAX_MESSAGE_LENGTH);
+        : config.getMaxMessageLengths().getOrDefault(type, () -> MAX_MESSAGE_LENGTH).getAsInt();
   }
 
   /**
@@ -84,8 +85,8 @@ public class Parameter {
     P2pConfig config = p2pConfig;
     int max = MAX_MESSAGE_LENGTH;
     if (config != null) {
-      for (int length : config.getMaxMessageLengths().values()) {
-        max = StrictMath.max(max, length);
+      for (IntSupplier length : config.getMaxMessageLengths().values()) {
+        max = StrictMath.max(max, length.getAsInt());
       }
     }
     return max;

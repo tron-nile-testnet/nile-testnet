@@ -17,6 +17,7 @@ import java.net.InetSocketAddress;
 import java.util.Collections;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.tron.common.crypto.ECKey;
 import org.tron.common.parameter.CommonParameter;
@@ -26,6 +27,7 @@ import org.tron.common.utils.Sha256Hash;
 import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.BlockCapsule.BlockId;
 import org.tron.core.exception.P2pException;
+import org.tron.core.net.BlockSizeLimitRule;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.adv.BlockMessage;
 import org.tron.core.net.peer.Item;
@@ -54,6 +56,9 @@ public class BlockAlreadyKnownCounterTest {
 
   private static final long HEAD_NUM = 100L;
   private static final String SAMPLE_NAME = MetricKeys.Counter.BLOCK_ALREADY_KNOWN + "_total";
+
+  @Rule
+  public final BlockSizeLimitRule blockSizeLimit = new BlockSizeLimitRule();
 
   private BlockMsgHandler handler;
   private TronNetDelegate delegate;

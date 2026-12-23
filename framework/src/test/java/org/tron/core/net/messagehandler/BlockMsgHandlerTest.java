@@ -36,7 +36,6 @@ import org.tron.core.config.Parameter;
 import org.tron.core.config.args.Args;
 import org.tron.core.db.Manager;
 import org.tron.core.exception.P2pException;
-import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.adv.BlockMessage;
 import org.tron.core.net.peer.Item;
@@ -349,6 +348,7 @@ public class BlockMsgHandlerTest extends BaseTest {
     BlockCapsule block = signedWitnessBlock(Parameter.ChainConstant.BLOCK_SIZE + 100_000);
     Assert.assertTrue(block.getInstance().getSerializedSize()
         > Parameter.ChainConstant.BLOCK_SIZE + 1_000);
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
     try {
       TronNetDelegate delegate = witnessDelegate(false, block.getWitnessAddress());
       AdvService adv = Mockito.mock(AdvService.class);
@@ -367,7 +367,7 @@ public class BlockMsgHandlerTest extends BaseTest {
       Mockito.verify(adv, Mockito.never()).broadcast(any());
 
       // Once a MAX_BLOCK_SIZE proposal raises the limit, the same block is forwarded and processed.
-      BlockSizeLimit.updateHistoryMaxBlockSize(5_000_000L);
+      store.saveMaxBlockSize(5_000_000L);
       delegate = witnessDelegate(false, block.getWitnessAddress());
       adv = Mockito.mock(AdvService.class);
       ingress = witnessHandler(delegate, adv, Mockito.mock(SyncService.class));
@@ -380,7 +380,8 @@ public class BlockMsgHandlerTest extends BaseTest {
       Mockito.verify(adv).broadcast(any(BlockMessage.class));
       Mockito.verify(delegate).processBlock(any(BlockCapsule.class), Mockito.eq(false));
     } finally {
-      BlockSizeLimit.updateHistoryMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
+      store.saveMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
+      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
     }
   }
 

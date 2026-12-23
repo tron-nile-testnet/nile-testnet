@@ -5,15 +5,12 @@ import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.core.config.Parameter.NetConstants.MAX_BLOCK_FETCH_PER_PEER;
 
 import org.tron.common.math.StrictMathWrapper;
-import org.tron.common.parameter.CommonParameter;
-import org.tron.core.net.message.MessageTypes;
-import org.tron.p2p.P2pConfig;
+import org.tron.core.ChainBaseManager;
 import org.tron.p2p.base.Parameter;
 
 /**
- * The highest MAX_BLOCK_SIZE value of the head state, as the network layer applies it, and the
- * network sizes derived from it. Manager updates it at startup and after every block that
- * changes the head.
+ * Network sizes derived from the highest MAX_BLOCK_SIZE value, which is read from the database
+ * on every use.
  *
  * <p>Each derived size equals its fixed default at BLOCK_SIZE. Block counts shrink in
  * proportion as the limit grows, so the bytes they cover stay the same.
@@ -26,38 +23,36 @@ public final class BlockSizeLimit {
   // Fetch timeout for block sizes between 2 MB and 10 MB.
   private static final long RAISED_FETCH_BLOCK_TIMEOUT = 400;
 
-  private static volatile long historyMaxBlockSize = BLOCK_SIZE;
-
   private BlockSizeLimit() {
   }
 
-  /**
-   * Sets the limit. By default p2p rejects messages over 5 MB; when the block size limit exceeds
-   * 5 MB, the p2p limit is raised for blocks only.
-   */
-  public static void updateHistoryMaxBlockSize(long size) {
-    historyMaxBlockSize = size;
-    P2pConfig config = CommonParameter.getInstance().getP2pConfig();
-    if (config != null) {
-      config.setMaxMessageLength(MessageTypes.BLOCK.asByte(),
-          StrictMathWrapper.max(Parameter.MAX_MESSAGE_LENGTH,
-              getHistoryMaxBlockMessageSize() + P2P_OVERHEAD));
-    }
+  private static long getHistoryMaxBlockSize() {
+    return ChainBaseManager.getInstance().getDynamicPropertiesStore()
+        .getHistoryHighestMaxBlockSize();
   }
 
   /** Largest block message accepted from the network; 1,000 bytes cover the header. */
   public static int getHistoryMaxBlockMessageSize() {
-    return (int) (historyMaxBlockSize + ONE_THOUSAND);
+    return (int) (getHistoryMaxBlockSize() + ONE_THOUSAND);
+  }
+
+  /**
+   * The p2p limit for block messages. By default, p2p rejects messages over 5 MB; when the block
+   * size limit exceeds 5 MB, the p2p limit is raised for blocks only.
+   */
+  public static int getP2pBlockMessageLimit() {
+    return StrictMathWrapper.max(Parameter.MAX_MESSAGE_LENGTH,
+        getHistoryMaxBlockMessageSize() + P2P_OVERHEAD);
   }
 
   /** Blocks per sync request; one request covers at most 100 default-size blocks of bytes. */
   public static int getSyncFetchPerPeer() {
-    return (int) scaleByBlockSize(MAX_BLOCK_FETCH_PER_PEER, historyMaxBlockSize);
+    return (int) scaleByBlockSize(MAX_BLOCK_FETCH_PER_PEER, getHistoryMaxBlockSize());
   }
 
   /** Blocks a syncing node fetches ahead of processing, from the configured default. */
   public static int getMaxPendingBlocks(int configured) {
-    return (int) scaleByBlockSize(configured, historyMaxBlockSize);
+    return (int) scaleByBlockSize(configured, getHistoryMaxBlockSize());
   }
 
   /**
@@ -65,7 +60,7 @@ public final class BlockSizeLimit {
    * 400 ms above it.
    */
   public static long getFetchBlockTimeout(long configured) {
-    return historyMaxBlockSize <= BLOCK_SIZE
+    return getHistoryMaxBlockSize() <= BLOCK_SIZE
         ? configured : StrictMathWrapper.max(configured, RAISED_FETCH_BLOCK_TIMEOUT);
   }
 
@@ -76,7 +71,7 @@ public final class BlockSizeLimit {
    * are hex-encoded). A configured limit of zero or less means no limit and is kept.
    */
   public static int getBlockQueryResponseLimit(int configured) {
-    long blockSize = historyMaxBlockSize;
+    long blockSize = getHistoryMaxBlockSize();
     if (configured <= 0 || blockSize <= BLOCK_SIZE) {
       return configured;
     }

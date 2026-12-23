@@ -1,7 +1,6 @@
 package org.tron.core.net.services;
 
 import static org.mockito.Mockito.mock;
-import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 
 import com.google.common.cache.Cache;
 import com.google.protobuf.ByteString;
@@ -28,7 +27,6 @@ import org.tron.common.overlay.message.Message;
 import org.tron.common.utils.ReflectUtils;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.capsule.BlockCapsule;
-import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.P2pEventHandlerImpl;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.MessageTypes;
@@ -501,19 +499,10 @@ public class SyncServiceTest extends BaseMethodTest {
         (Map<UnparsedBlock, PeerConnection>)
             ReflectUtils.getFieldObject(service, "blockWaitToProcess");
     try {
-      // At 5 MB one request carries 40 blocks instead of 100.
-      BlockSizeLimit.updateHistoryMaxBlockSize(5_000_000L);
-      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
-      Assert.assertEquals(40, peer.getSyncBlockRequested().size());
-
-      peer.getSyncBlockRequested().clear();
-      requestBlockIds.invalidateAll();
-      ReflectUtils.setFieldValue(service, "maxRequestedBlockNum", 0L);
-      BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
       ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
       Assert.assertEquals(100, peer.getSyncBlockRequested().size());
 
-      // At 5 MB the default 500 pending blocks become 200, so 200 waiting blocks fill it.
+      // 200 waiting blocks leave room in the default 500 pending blocks.
       peer.getSyncBlockRequested().clear();
       requestBlockIds.invalidateAll();
       ReflectUtils.setFieldValue(service, "maxRequestedBlockNum", 0L);
@@ -521,15 +510,22 @@ public class SyncServiceTest extends BaseMethodTest {
         BlockCapsule.BlockId fillId = new BlockCapsule.BlockId(Sha256Hash.ZERO_HASH, 10000 + i);
         blockWaitToProcess.put(new UnparsedBlock(fillId, new byte[0]), peer);
       }
-      BlockSizeLimit.updateHistoryMaxBlockSize(5_000_000L);
+      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
+      Assert.assertEquals(100, peer.getSyncBlockRequested().size());
+
+      // At 5 MB the 500 pending blocks become 200, so the waiting blocks fill them.
+      peer.getSyncBlockRequested().clear();
+      requestBlockIds.invalidateAll();
+      ReflectUtils.setFieldValue(service, "maxRequestedBlockNum", 0L);
+      chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(5_000_000L);
       ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
       Assert.assertTrue(peer.getSyncBlockRequested().isEmpty());
 
-      BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
+      // One request carries 40 blocks instead of 100.
+      blockWaitToProcess.clear();
       ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
-      Assert.assertEquals(100, peer.getSyncBlockRequested().size());
+      Assert.assertEquals(40, peer.getSyncBlockRequested().size());
     } finally {
-      BlockSizeLimit.updateHistoryMaxBlockSize(BLOCK_SIZE);
       blockWaitToProcess.clear();
     }
   }

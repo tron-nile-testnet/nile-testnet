@@ -4,13 +4,16 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import org.junit.Assert;
+import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.tron.common.parameter.CommonParameter;
+import org.tron.core.config.Parameter.ChainConstant;
 import org.tron.core.config.args.SeedNode;
 import org.tron.core.exception.TronError;
+import org.tron.core.net.message.MessageTypes;
 import org.tron.core.net.messagehandler.TransactionsMsgHandler;
 import org.tron.core.net.peer.PeerManager;
 import org.tron.core.net.peer.PeerStatusCheck;
@@ -25,8 +28,12 @@ import org.tron.core.net.service.statistics.TronStatsManager;
 import org.tron.core.net.service.sync.SyncService;
 import org.tron.p2p.P2pConfig;
 import org.tron.p2p.P2pService;
+import org.tron.p2p.base.Parameter;
 
 public class TronNetServicePeerManagementTest {
+
+  @Rule
+  public final BlockSizeLimitRule blockSizeLimit = new BlockSizeLimitRule();
 
   @Test
   public void peerManagementLifecycleFollowsP2pLifecycle() throws Exception {
@@ -52,6 +59,30 @@ public class TronNetServicePeerManagementTest {
       peerManager.verify(PeerManager::init);
       peerManager.verify(PeerManager::close);
     } finally {
+      context.restoreStatics();
+    }
+  }
+
+  @Test
+  public void onlyTheP2pLimitOfBlocksFollowsTheBlockSizeLimit() throws Exception {
+    TestContext context = new TestContext();
+    P2pConfig previousConfig = Parameter.p2pConfig;
+    try (MockedStatic<PeerManager> peerManager = Mockito.mockStatic(PeerManager.class)) {
+      context.service.start();
+      // The mocked p2p service does not set it.
+      Parameter.p2pConfig = context.p2pConfig;
+      Assert.assertEquals(Parameter.MAX_MESSAGE_LENGTH, Parameter.getMaxFrameLength());
+
+      // The running service picks up the new value without another call.
+      blockSizeLimit.set(ChainConstant.MAX_BLOCK_SIZE_LIMIT);
+      for (MessageTypes type : MessageTypes.values()) {
+        Assert.assertEquals(type.name(),
+            type == MessageTypes.BLOCK ? 20_002_000 : Parameter.MAX_MESSAGE_LENGTH,
+            Parameter.getMaxMessageLength(type.asByte()));
+      }
+      Assert.assertEquals(20_002_000, Parameter.getMaxFrameLength());
+    } finally {
+      Parameter.p2pConfig = previousConfig;
       context.restoreStatics();
     }
   }

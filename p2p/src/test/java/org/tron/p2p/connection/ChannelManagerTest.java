@@ -427,12 +427,15 @@ public class ChannelManagerTest {
     Parameter.handlerMap = new HashMap<>();
     Parameter.handlerMap.put(raised, handler);
     Parameter.handlerMap.put(other, handler);
+    int[] configured = {Parameter.MAX_MESSAGE_LENGTH};
+    Parameter.p2pConfig.setMaxMessageLength(raised, () -> configured[0]);
     try {
       for (byte type : new byte[]{raised, other, ping}) {
         assertTooBig(channel, type, Parameter.MAX_MESSAGE_LENGTH);
       }
 
-      Parameter.p2pConfig.setMaxMessageLength(raised, limit);
+      // Every check reads the limit again.
+      configured[0] = limit;
       receive(channel, raised, limit - 1);
       receive(channel, other, Parameter.MAX_MESSAGE_LENGTH - 1);
       Assert.assertEquals(Arrays.asList(limit - 1, Parameter.MAX_MESSAGE_LENGTH - 1), delivered);
