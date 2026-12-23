@@ -1052,7 +1052,7 @@ public class ProposalUtilTest extends BaseTest {
     Assert.assertEquals(Parameter.ChainConstant.BLOCK_VERSION,
         ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue());
     Assert.assertEquals(80, ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getHardForkRate());
-    Assert.assertEquals(1002L, ProposalType.MAX_BLOCK_SIZE.getCode());
+    Assert.assertEquals(1006L, ProposalType.MAX_BLOCK_SIZE.getCode());
     // The previous hard fork stays strictly below the advertised block version.
     Assert.assertTrue("VERSION_4_8_3_PQ1 must be below BLOCK_VERSION",
         ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue()

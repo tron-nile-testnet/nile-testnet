@@ -989,6 +989,7 @@ public class ProposalUtil {
         if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
           throw new ContractValidateException("Bad chain parameter id [MAX_BLOCK_SIZE]");
         }
+        // BLOCK_SIZE is the default 2MB size
         if (value < BLOCK_SIZE || value > MAX_BLOCK_SIZE_LIMIT) {
           throw new ContractValidateException(
               "Bad MAX_BLOCK_SIZE parameter value, valid range is ["
@@ -1184,7 +1185,7 @@ public class ProposalUtil {
     ALLOW_TVM_RESOURCE_OPTIMIZATION(104), // 0, 1
     ALLOW_FN_DSA_512(1000), // 0, 1
     ALLOW_ML_DSA_44(1001), // 0, 1
-    MAX_BLOCK_SIZE(1002); // [2_000_000, 20_000_000]
+    MAX_BLOCK_SIZE(1006);
     private long code;
 
     ProposalType(long code) {

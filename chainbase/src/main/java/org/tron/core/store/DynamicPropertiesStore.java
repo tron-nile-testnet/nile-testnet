@@ -3171,7 +3171,7 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
     return getAllowMlDsa44() == 1L;
   }
 
-  /** Returns the block size limit in bytes; BLOCK_SIZE until a proposal changes it. */
+  /** Returns the block size limit in bytes; use the default 2MB BLOCK_SIZE until a proposal changes it. */
   public long getMaxBlockSize() {
     return Optional.ofNullable(getUnchecked(MAX_BLOCK_SIZE))
         .map(BytesCapsule::getData)
