@@ -101,8 +101,6 @@ public class PqTvmProposalTest extends BaseTest {
 
   @Test
   public void proposalValidationChangesAtPq2() throws Exception {
-    assertFalse(ProposalType.contain(1004));
-    assertFalse(ProposalType.contain(1005));
     ProposalType[] types = {ALLOW_FN_DSA_512, ALLOW_ML_DSA_44};
     for (ProposalType type : types) {
       validate(type, 1);

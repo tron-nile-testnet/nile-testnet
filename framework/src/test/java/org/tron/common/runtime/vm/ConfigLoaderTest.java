@@ -83,11 +83,11 @@ public class ConfigLoaderTest {
   public void isolatedPqModesLeaveGlobalFlagsUnchanged() {
     ConfigLoader.load(stores(1 - propertyValue), false);
     ConfigLoader.load(stores(propertyValue), true);
-    assertEquals(propertyValue == 1, VMConfig.allowFnDsa512());
-    assertEquals(propertyValue == 0, VMConfig.allowMlDsa44());
+    assertEquals(propertyValue == 1, VMConfig.allowTvmFnDsa512());
+    assertEquals(propertyValue == 0, VMConfig.allowTvmMlDsa44());
     VMConfig.clearLocalSnapshot();
-    assertEquals(propertyValue == 0, VMConfig.allowFnDsa512());
-    assertEquals(propertyValue == 1, VMConfig.allowMlDsa44());
+    assertEquals(propertyValue == 0, VMConfig.allowTvmFnDsa512());
+    assertEquals(propertyValue == 1, VMConfig.allowTvmMlDsa44());
   }
 
   private StoreFactory stores(long value) {

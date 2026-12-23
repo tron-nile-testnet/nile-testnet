@@ -29,17 +29,17 @@ public class MlDsa44PrecompileTest {
 
   @Before
   public void enableProposal() {
-    VMConfig.initAllowMlDsa44(1L);
+    VMConfig.initAllowTvmMlDsa44(true);
   }
 
   @After
   public void disableProposal() {
-    VMConfig.initAllowMlDsa44(0L);
+    VMConfig.initAllowTvmMlDsa44(false);
   }
 
   @Test
   public void switchOff_returnsNull() {
-    VMConfig.initAllowMlDsa44(0L);
+    VMConfig.initAllowTvmMlDsa44(false);
     Assert.assertNull(PrecompiledContracts.getContractForAddress(MLDSA_DRAFT_ADDR));
   }
 

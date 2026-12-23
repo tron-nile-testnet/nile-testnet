@@ -204,12 +204,12 @@ public class VMConfig {
     globalSnapshot.allowHardenResourceCalculation = allow == 1;
   }
 
-  public static void initAllowFnDsa512(long allow) {
-    globalSnapshot.allowTvmFnDsa512 = allow == 1;
+  public static void initAllowTvmFnDsa512(boolean allow) {
+    globalSnapshot.allowTvmFnDsa512 = allow;
   }
 
-  public static void initAllowMlDsa44(long allow) {
-    globalSnapshot.allowTvmMlDsa44 = allow == 1;
+  public static void initAllowTvmMlDsa44(boolean allow) {
+    globalSnapshot.allowTvmMlDsa44 = allow;
   }
 
   public static void initAllowOptimizeTvmStorageKey(long allow) {
@@ -336,11 +336,11 @@ public class VMConfig {
     return current().allowHardenResourceCalculation;
   }
 
-  public static boolean allowFnDsa512() {
+  public static boolean allowTvmFnDsa512() {
     return current().allowTvmFnDsa512;
   }
 
-  public static boolean allowMlDsa44() {
+  public static boolean allowTvmMlDsa44() {
     return current().allowTvmMlDsa44;
   }
 

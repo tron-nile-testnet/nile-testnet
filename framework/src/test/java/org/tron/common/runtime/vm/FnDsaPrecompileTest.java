@@ -35,17 +35,17 @@ public class FnDsaPrecompileTest {
 
   @Before
   public void enableProposal() {
-    VMConfig.initAllowFnDsa512(1L);
+    VMConfig.initAllowTvmFnDsa512(true);
   }
 
   @After
   public void disableProposal() {
-    VMConfig.initAllowFnDsa512(0L);
+    VMConfig.initAllowTvmFnDsa512(false);
   }
 
   @Test
   public void switchOff_returnsNull() {
-    VMConfig.initAllowFnDsa512(0L);
+    VMConfig.initAllowTvmFnDsa512(false);
     Assert.assertNull(PrecompiledContracts.getContractForAddress(FNDSA_ADDR));
   }
 

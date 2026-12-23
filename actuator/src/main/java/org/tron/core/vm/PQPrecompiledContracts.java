@@ -660,9 +660,8 @@ public class PQPrecompiledContracts {
    * and ML-DSA-44 = 2400. Unknown tags are charged at worst case so an attacker
    * cannot underpay by encoding a tag the dispatcher will then reject.
    *
-   * <p>Per-entry runtime gate: a Falcon entry returns {@code DATA_FALSE} when
-   * {@code allowFnDsa512()} is false even though 0x0200001a itself is registered as
-   * long as one PQ proposal is active. Same for ML-DSA-44.
+   * <p>TVM registers 0x0200001a when either scheme is enabled for TVM.
+   * An entry whose scheme is disabled for TVM returns {@code DATA_FALSE}.
    */
   public static class ValidateMultiPQSig extends PrecompiledContracts.PrecompiledContract {
 
@@ -799,12 +798,11 @@ public class PQPrecompiledContracts {
               || !PQSchemeRegistry.contains(scheme)) {
             return Pair.of(false, EMPTY_BYTE_ARRAY);
           }
-          // Per-entry runtime gate: the scheme's proposal must be active even
-          // though 0x0200001a was registered under (allowFnDsa512 || allowMlDsa44).
-          if (scheme == PQScheme.FN_DSA_512 && !VMConfig.allowFnDsa512()) {
+          // The shared precompile still checks the TVM flag for each entry.
+          if (scheme == PQScheme.FN_DSA_512 && !VMConfig.allowTvmFnDsa512()) {
             return Pair.of(true, DATA_FALSE);
           }
-          if (scheme == PQScheme.ML_DSA_44 && !VMConfig.allowMlDsa44()) {
+          if (scheme == PQScheme.ML_DSA_44 && !VMConfig.allowTvmMlDsa44()) {
             return Pair.of(true, DATA_FALSE);
           }
           byte[] sig = pqSigs[i];

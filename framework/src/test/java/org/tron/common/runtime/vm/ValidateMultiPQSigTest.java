@@ -69,28 +69,28 @@ public class ValidateMultiPQSigTest extends BaseTest {
   public void before() {
     dbManager.getDynamicPropertiesStore().saveAllowMultiSign(1);
     dbManager.getDynamicPropertiesStore().saveTotalSignNum(5);
-    VMConfig.initAllowFnDsa512(1L);
-    VMConfig.initAllowMlDsa44(1L);
+    VMConfig.initAllowTvmFnDsa512(true);
+    VMConfig.initAllowTvmMlDsa44(true);
   }
 
   @After
   public void after() {
-    VMConfig.initAllowFnDsa512(0L);
-    VMConfig.initAllowMlDsa44(0L);
+    VMConfig.initAllowTvmFnDsa512(false);
+    VMConfig.initAllowTvmMlDsa44(false);
   }
 
   // ---------- registration / gating ----------
 
   @Test
   public void bothSwitchesOff_returnsNull() {
-    VMConfig.initAllowFnDsa512(0L);
-    VMConfig.initAllowMlDsa44(0L);
+    VMConfig.initAllowTvmFnDsa512(false);
+    VMConfig.initAllowTvmMlDsa44(false);
     Assert.assertNull(PrecompiledContracts.getContractForAddress(ADDR_0X0200001A));
   }
 
   @Test
   public void onlyFalconSwitchOn_returnsContract() {
-    VMConfig.initAllowMlDsa44(0L);
+    VMConfig.initAllowTvmMlDsa44(false);
     PrecompiledContract pc = PrecompiledContracts.getContractForAddress(ADDR_0X0200001A);
     Assert.assertNotNull(pc);
     Assert.assertTrue(pc instanceof ValidateMultiPQSig);
@@ -98,7 +98,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
 
   @Test
   public void onlyDilithiumSwitchOn_returnsContract() {
-    VMConfig.initAllowFnDsa512(0L);
+    VMConfig.initAllowTvmFnDsa512(false);
     PrecompiledContract pc = PrecompiledContracts.getContractForAddress(ADDR_0X0200001A);
     Assert.assertNotNull(pc);
     Assert.assertTrue(pc instanceof ValidateMultiPQSig);
@@ -369,7 +369,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
   public void falconEntryWhileFalconDisabled_returnsZero() {
     // 0x0200001a stays registered because ML-DSA is still active, but a Falcon entry
     // must be rejected per-entry when its proposal isn't passed.
-    VMConfig.initAllowFnDsa512(0L);
+    VMConfig.initAllowTvmFnDsa512(false);
     FNDSA512 falcon = new FNDSA512();
     ECKey owner = new ECKey();
     byte[] addr = PQSchemeRegistry.computeAddress(PQScheme.FN_DSA_512, falcon.getPublicKey());
@@ -391,7 +391,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
 
   @Test
   public void dilithiumEntryWhileDilithiumDisabled_returnsZero() {
-    VMConfig.initAllowMlDsa44(0L);
+    VMConfig.initAllowTvmMlDsa44(false);
     MLDSA44 dilithium = new MLDSA44();
     ECKey owner = new ECKey();
     byte[] addr = PQSchemeRegistry.computeAddress(PQScheme.ML_DSA_44, dilithium.getPublicKey());
@@ -413,7 +413,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
   @Test
   public void onlyAllowedSchemeStillWorksWhenOtherDisabled() {
     // Falcon disabled, Dilithium active; pure-Dilithium call must still succeed.
-    VMConfig.initAllowFnDsa512(0L);
+    VMConfig.initAllowTvmFnDsa512(false);
     MLDSA44 d1 = new MLDSA44();
     MLDSA44 d2 = new MLDSA44();
     ECKey owner = new ECKey();
