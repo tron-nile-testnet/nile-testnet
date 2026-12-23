@@ -25,7 +25,6 @@ import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.overlay.message.Message;
-import org.tron.common.parameter.CommonParameter;
 import org.tron.common.prometheus.MetricKeys;
 import org.tron.common.prometheus.Metrics;
 import org.tron.common.utils.Pair;
@@ -107,7 +106,7 @@ public class PeerConnection {
    * responsiveness, in the same order as TCP's SRTT gain (1/8, RFC 6298).
    *
    * <p>Blend-then-clamp is intentional: samples blend at their measured value and are
-   * clamped to the fetch timeout only afterwards, so sustained degradation saturates
+   * clamped to fetchBlock.timeout only afterwards, so sustained degradation saturates
    * within 1-3 samples (issue #6923). Accepted cost: one transient outlier (~10x a
    * healthy estimate) can jump the estimate straight to the clamp, needing ~9 healthy
    * samples to decay; hard-timeout fallback and the saturation gate (one secondary
@@ -243,9 +242,8 @@ public class PeerConnection {
 
   private long clampFetchLatency(long latency) {
     // Saturation intentionally makes the >= timeout gate in FetchBlockService trigger.
-    return StrictMathWrapper.max(0, StrictMathWrapper.min(
-        BlockSizeLimit.getFetchBlockTimeout(CommonParameter.getInstance().fetchBlockTimeout),
-        latency));
+    return StrictMathWrapper.max(0,
+        StrictMathWrapper.min(BlockSizeLimit.getFetchBlockTimeout(), latency));
   }
 
   public void setBlockBothHave(BlockId blockId) {

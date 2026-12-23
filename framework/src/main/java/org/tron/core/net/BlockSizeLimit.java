@@ -5,6 +5,7 @@ import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.core.config.Parameter.NetConstants.MAX_BLOCK_FETCH_PER_PEER;
 
 import org.tron.common.math.StrictMathWrapper;
+import org.tron.common.parameter.CommonParameter;
 import org.tron.core.ChainBaseManager;
 import org.tron.p2p.base.Parameter;
 
@@ -59,7 +60,8 @@ public final class BlockSizeLimit {
    * Fetch timeout for an advertised block: the configured value at BLOCK_SIZE, and at least
    * 400 ms above it.
    */
-  public static long getFetchBlockTimeout(long configured) {
+  public static long getFetchBlockTimeout() {
+    long configured = CommonParameter.getInstance().fetchBlockTimeout;
     return getHistoryMaxBlockSize() <= BLOCK_SIZE
         ? configured : StrictMathWrapper.max(configured, RAISED_FETCH_BLOCK_TIMEOUT);
   }

@@ -12,7 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.tron.common.es.ExecutorServiceManager;
-import org.tron.common.parameter.CommonParameter;
 import org.tron.common.prometheus.MetricKeys;
 import org.tron.common.prometheus.Metrics;
 import org.tron.common.utils.Sha256Hash;
@@ -120,7 +119,7 @@ public class FetchBlockService {
         }
       });
     } else {
-      long fetchTimeOut = getFetchTimeOut();
+      long fetchTimeOut = BlockSizeLimit.getFetchBlockTimeout();
       if (System.currentTimeMillis() - fetchBlock.getTime() >= fetchTimeOut) {
         logger.info("Clear fetchBlockInfo due to fetch block {} timeout {}ms",
                 fetchBlock.getHash(), fetchTimeOut);
@@ -133,7 +132,7 @@ public class FetchBlockService {
     double newPeerLatency = getPeerLatency(newPeer);
     double oldPeerLatency = getPeerLatency(fetchBlock.getPeer());
     long oldPeerSpendTime = System.currentTimeMillis() - fetchBlock.getTime();
-    long fetchTimeOut = getFetchTimeOut();
+    long fetchTimeOut = BlockSizeLimit.getFetchBlockTimeout();
     // Switch unconditionally on a hard timeout: an unseeded or saturated old peer must not
     // permanently wedge fetchBlockInfo.
     if (oldPeerSpendTime >= fetchTimeOut) {
@@ -148,10 +147,6 @@ public class FetchBlockService {
     double oldPeerLeftTime = oldPeerLatency - oldPeerSpendTime;
     return newPeerLatency < oldPeerLeftTime * BLOCK_FETCH_LEFT_TIME_PERCENT
         && oldPeerSpendTime + newPeerLatency < fetchTimeOut;
-  }
-
-  private static long getFetchTimeOut() {
-    return BlockSizeLimit.getFetchBlockTimeout(CommonParameter.getInstance().fetchBlockTimeout);
   }
 
   private double getPeerLatency(PeerConnection peerConnection) {

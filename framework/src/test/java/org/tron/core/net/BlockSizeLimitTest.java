@@ -7,6 +7,7 @@ import static org.tron.core.config.Parameter.ChainConstant.MAX_BLOCK_SIZE_LIMIT;
 
 import org.junit.Rule;
 import org.junit.Test;
+import org.tron.common.parameter.CommonParameter;
 import org.tron.p2p.base.Parameter;
 
 public class BlockSizeLimitTest {
@@ -23,8 +24,8 @@ public class BlockSizeLimitTest {
     assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getP2pBlockMessageLimit());
     assertEquals(100, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(500, BlockSizeLimit.getMaxPendingBlocks(500));
-    assertEquals(200, BlockSizeLimit.getFetchBlockTimeout(200));
-    assertEquals(100, BlockSizeLimit.getFetchBlockTimeout(100));
+    assertEquals(200, fetchBlockTimeout(200));
+    assertEquals(100, fetchBlockTimeout(100));
   }
 
   @Test
@@ -35,10 +36,10 @@ public class BlockSizeLimitTest {
     assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getP2pBlockMessageLimit());
     assertEquals(40, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(200, BlockSizeLimit.getMaxPendingBlocks(500));
-    assertEquals(400, BlockSizeLimit.getFetchBlockTimeout(200));
-    assertEquals(400, BlockSizeLimit.getFetchBlockTimeout(100));
+    assertEquals(400, fetchBlockTimeout(200));
+    assertEquals(400, fetchBlockTimeout(100));
     // A configured value above 400 ms is kept.
-    assertEquals(1_000, BlockSizeLimit.getFetchBlockTimeout(1_000));
+    assertEquals(1_000, fetchBlockTimeout(1_000));
 
     blockSizeLimit.set(MAX_BLOCK_SIZE_LIMIT);
     assertEquals(20_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
@@ -47,7 +48,18 @@ public class BlockSizeLimitTest {
     assertEquals(50, BlockSizeLimit.getMaxPendingBlocks(500));
     // The smallest configurable sync cache, 50 blocks, still covers five.
     assertEquals(5, BlockSizeLimit.getMaxPendingBlocks(50));
-    assertEquals(400, BlockSizeLimit.getFetchBlockTimeout(200));
+    assertEquals(400, fetchBlockTimeout(200));
+  }
+
+  private static long fetchBlockTimeout(int configured) {
+    CommonParameter parameter = CommonParameter.getInstance();
+    int previous = parameter.fetchBlockTimeout;
+    parameter.fetchBlockTimeout = configured;
+    try {
+      return BlockSizeLimit.getFetchBlockTimeout();
+    } finally {
+      parameter.fetchBlockTimeout = previous;
+    }
   }
 
   @Test

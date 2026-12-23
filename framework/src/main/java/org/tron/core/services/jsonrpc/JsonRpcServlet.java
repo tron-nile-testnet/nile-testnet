@@ -163,7 +163,7 @@ public class JsonRpcServlet extends RateLimiterServlet {
     if (isBatch) {
       handleBatch(resp, rootNode, maxResponseSize);
     } else {
-      handleSingle(resp, rootNode, body, singleResponseLimit(rootNode, maxResponseSize));
+      handleSingle(resp, rootNode, body, singleResponseLimit(rootNode));
     }
   }
 
@@ -171,10 +171,11 @@ public class JsonRpcServlet extends RateLimiterServlet {
    * A single block query returns a whole block, so it gets the block query response limit;
    * other requests and batches keep the configured limit.
    */
-  private static int singleResponseLimit(JsonNode request, int configured) {
+  private static int singleResponseLimit(JsonNode request) {
+    int maxResponseSize = CommonParameter.getInstance().getJsonRpcMaxResponseSize();
     JsonNode method = request.get("method");
     return method != null && BLOCK_QUERY_METHODS.contains(method.asText())
-        ? BlockSizeLimit.getBlockQueryResponseLimit(configured) : configured;
+        ? BlockSizeLimit.getBlockQueryResponseLimit(maxResponseSize) : maxResponseSize;
   }
 
   private void handleSingle(HttpServletResponse resp, JsonNode rootNode, byte[] body,
