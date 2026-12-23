@@ -12,6 +12,8 @@ import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
 import org.tron.common.crypto.ECKey;
@@ -24,10 +26,12 @@ import org.tron.common.parameter.CommonParameter;
 import org.tron.common.runtime.InternalTransaction;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.ByteUtil;
+import org.tron.common.utils.ForkController;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.common.utils.StringUtil;
 import org.tron.common.utils.client.utils.AbiUtil;
 import org.tron.core.capsule.AccountCapsule;
+import org.tron.core.config.Parameter.ForkBlockVersionEnum;
 import org.tron.core.config.args.Args;
 import org.tron.core.exception.ContractValidateException;
 import org.tron.core.store.StoreFactory;
@@ -194,21 +198,27 @@ public class ValidateMultiPQSigTest extends BaseTest {
         Collections.singletonList(Hex.toHexString(signature)),
         Collections.singletonList(Hex.toHexString(key.getPublicKey())));
     VMConfig.initAllowMlDsa44(0);
-    VMConfig.initAllowSlhDsa(0);
-    try {
+    VMConfig.initAllowTvmSlhDsa(false);
+    try (MockedStatic<ForkController> forks = Mockito.mockStatic(ForkController.class)) {
+      ForkController fork = Mockito.mock(ForkController.class);
+      forks.when(ForkController::instance).thenReturn(fork);
+      Assert.assertEquals(2400, contract.getEnergyForData(input));
+      assertSubcall(input, DataWord.ZERO(), ByteUtil.EMPTY_BYTE_ARRAY, 50_000);
+
+      Mockito.when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)).thenReturn(true);
       Assert.assertEquals(2400, contract.getEnergyForData(input));
       assertSubcall(input, DataWord.ONE(), DataWord.ZERO().getData(), 2400);
 
       VMConfig.initAllowFnDsa512(0);
-      VMConfig.initAllowSlhDsa(1);
+      VMConfig.initAllowTvmSlhDsa(true);
       Assert.assertEquals(24_000, contract.getEnergyForData(input));
       assertSubcall(input, DataWord.ONE(), DataWord.ONE().getData(), 24_000);
 
       VMConfig.initAllowFnDsa512(1);
-      VMConfig.initAllowSlhDsa(0);
+      VMConfig.initAllowTvmSlhDsa(false);
       assertSubcall(input, DataWord.ONE(), DataWord.ZERO().getData(), 2400);
     } finally {
-      VMConfig.initAllowSlhDsa(0);
+      VMConfig.initAllowTvmSlhDsa(false);
     }
   }
 
@@ -244,7 +254,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
         1, Collections.singletonList(key.getAddress()), Collections.singletonList(1));
     byte[] data = Sha256Hash.hash(longData);
     byte[] signature = key.sign(computeHash(owner.getAddress(), 2, data));
-    VMConfig.initAllowSlhDsa(1);
+    VMConfig.initAllowTvmSlhDsa(true);
     try {
       byte[] input = encodeInput(owner.getAddress(), 2, data, Collections.emptyList(),
           Collections.singletonList(key.getScheme().getNumber()),
@@ -252,7 +262,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
           Collections.singletonList(Hex.toHexString(key.getPublicKey())));
       assertSubcall(input, DataWord.ZERO(), ByteUtil.EMPTY_BYTE_ARRAY, 50_000);
     } finally {
-      VMConfig.initAllowSlhDsa(0);
+      VMConfig.initAllowTvmSlhDsa(false);
     }
   }
 

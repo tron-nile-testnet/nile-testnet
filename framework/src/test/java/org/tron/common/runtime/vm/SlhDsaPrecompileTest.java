@@ -25,15 +25,15 @@ public class SlhDsaPrecompileTest {
 
   @After
   public void resetProposal() {
-    VMConfig.initAllowSlhDsa(0);
+    VMConfig.initAllowTvmSlhDsa(false);
   }
 
   @Test
   public void singleChecksProposalWireLayoutAndPrice() {
-    VMConfig.initAllowSlhDsa(0);
+    VMConfig.initAllowTvmSlhDsa(false);
     assertNull(PrecompiledContracts.getContractForAddress(SINGLE));
     assertNull(PrecompiledContracts.getContractForAddress(BATCH));
-    VMConfig.initAllowSlhDsa(1);
+    VMConfig.initAllowTvmSlhDsa(true);
     PrecompiledContract contract = PrecompiledContracts.getContractForAddress(SINGLE);
     SLHDSA key = new SLHDSA();
     byte[] msg = new byte[32];
@@ -49,7 +49,7 @@ public class SlhDsaPrecompileTest {
 
   @Test
   public void dedicatedPrecompilesRejectFastSignatures() {
-    VMConfig.initAllowSlhDsa(1);
+    VMConfig.initAllowTvmSlhDsa(true);
     PQSignature key = PQSchemeRegistry.fromSeed(PQScheme.SLH_DSA_SHA2_128F, new byte[48]);
     byte[] msg = new byte[32];
     byte[] sig = key.sign(msg);
@@ -71,7 +71,7 @@ public class SlhDsaPrecompileTest {
 
   @Test
   public void batchVerifiesEachEntryAndChargesForBoth() {
-    VMConfig.initAllowSlhDsa(1);
+    VMConfig.initAllowTvmSlhDsa(true);
     PrecompiledContract contract = PrecompiledContracts.getOptimizedContractForConstant(
         PrecompiledContracts.getContractForAddress(BATCH));
     SLHDSA key = new SLHDSA();

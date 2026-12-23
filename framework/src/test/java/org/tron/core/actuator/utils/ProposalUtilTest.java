@@ -1128,7 +1128,6 @@ public class ProposalUtilTest extends BaseTest {
     ForkController fork = Mockito.mock(ForkController.class);
     long code = ProposalType.ALLOW_SLH_DSA.getCode();
     assertEquals(1002L, code);
-    Assert.assertFalse(ProposalType.contain(1003));
     for (long value : new long[]{1, 2, 3}) {
       assertThrows(ContractValidateException.class,
           () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, value));

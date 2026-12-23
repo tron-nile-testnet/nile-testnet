@@ -213,8 +213,8 @@ public class VMConfig {
     globalSnapshot.allowMlDsa44 = allow == 1;
   }
 
-  public static void initAllowSlhDsa(long allow) {
-    globalSnapshot.allowTvmSlhDsa = allow == 1;
+  public static void initAllowTvmSlhDsa(boolean allow) {
+    globalSnapshot.allowTvmSlhDsa = allow;
   }
 
   public static void initAllowOptimizeTvmStorageKey(long allow) {

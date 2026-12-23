@@ -26,10 +26,12 @@ import org.tron.common.parameter.CommonParameter;
 import org.tron.common.runtime.vm.DataWord;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.ByteUtil;
+import org.tron.common.utils.ForkController;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.capsule.AccountCapsule;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.Constant;
+import org.tron.core.config.Parameter.ForkBlockVersionEnum;
 import org.tron.core.vm.config.VMConfig;
 import org.tron.core.vm.program.Program;
 import org.tron.core.vm.program.Program.OutOfTimeException;
@@ -699,8 +701,9 @@ public class PQPrecompiledContracts {
    * or ML-DSA-44 entry and 24000 per enabled SLH-DSA-SHA2-128s entry.
    *
    * <p>Disabled transaction schemes return {@code DATA_FALSE} and refund unused
-   * Energy. A disabled SLH-DSA-SHA2-128s entry costs 2400. Unknown and
-   * non-transaction tags fail the call and consume all forwarded Energy.
+   * Energy. Before PQ2, tag 3 is unknown. From PQ2 onwards, a disabled
+   * SLH-DSA-SHA2-128s entry costs 2400. Unknown and non-transaction tags
+   * fail the call and consume all forwarded Energy.
    */
   public static class ValidateMultiPQSig extends PrecompiledContracts.PrecompiledContract {
 
@@ -853,7 +856,9 @@ public class PQPrecompiledContracts {
             return Pair.of(true, DATA_FALSE);
           }
           if (scheme == PQScheme.SLH_DSA_SHA2_128S && !VMConfig.allowSlhDsa()) {
-            return Pair.of(true, DATA_FALSE);
+            // Before PQ2 tag 3 was unknown, so the subcall failed without a refund.
+            return ForkController.instance().pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)
+                ? Pair.of(true, DATA_FALSE) : Pair.of(false, EMPTY_BYTE_ARRAY);
           }
           byte[] sig = pqSigs[i];
           byte[] pk = pqPks[i];

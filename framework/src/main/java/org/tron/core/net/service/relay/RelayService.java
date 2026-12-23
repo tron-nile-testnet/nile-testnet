@@ -289,9 +289,9 @@ public class RelayService {
   private boolean verifyPqAuthSig(byte[] digest, PQAuthSig pqAuthSig,
       ByteString witnessAddr, InetAddress remoteAddress) {
     PQScheme scheme = pqAuthSig.getScheme();
-    if (!PQSchemeRegistry.BLOCK_SCHEMES.contains(scheme)
-        || !manager.getDynamicPropertiesStore().isPqSchemeAllowed(scheme)) {
-      logger.warn("HelloMessage from {}, pq_auth_sig scheme {} is not allowed on chain.",
+    // Relay authentication must work before the native transaction proposal activates.
+    if (!PQSchemeRegistry.BLOCK_SCHEMES.contains(scheme)) {
+      logger.warn("HelloMessage from {}, unsupported relay signature scheme {}.",
           remoteAddress, scheme);
       return false;
     }

@@ -25,10 +25,12 @@ import org.bouncycastle.util.encoders.Hex;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.springframework.context.ApplicationContext;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
+import org.tron.common.backup.BackupManager;
 import org.tron.common.crypto.ECKey;
 import org.tron.common.crypto.ECKey.ECDSASignature;
 import org.tron.common.crypto.SignInterface;
@@ -36,9 +38,11 @@ import org.tron.common.crypto.SignUtils;
 import org.tron.common.crypto.pqc.FNDSA512;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.crypto.pqc.PQSignature;
+import org.tron.common.crypto.pqc.PqKeypair;
 import org.tron.common.crypto.pqc.SLHDSA;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.common.utils.ByteArray;
+import org.tron.common.utils.LocalWitnesses;
 import org.tron.common.utils.ReflectUtils;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.ChainBaseManager;
@@ -506,6 +510,61 @@ public class RelayServiceTest extends BaseTest {
         chainBaseManager.getDynamicPropertiesStore()::saveAllowSlhDsa, false);
   }
 
+  @Test
+  public void testSlhDsaRelayIndependentOfProposal() throws Exception {
+    PQSignature key = PQSchemeRegistry.fromSeed(Protocol.PQScheme.SLH_DSA_SHA2_128F,
+        new byte[SLHDSA.SEED_LENGTH]);
+    LocalWitnesses witnesses = new LocalWitnesses();
+    witnesses.setPqKeypairs(Collections.singletonList(new PqKeypair(key.getScheme(),
+        ByteArray.toHexString(key.getPrivateKey()), ByteArray.toHexString(key.getPublicKey()))));
+    witnesses.initPqWitnessAccountAddress(null);
+    ByteString address = ByteString.copyFrom(key.getAddress());
+    WitnessScheduleStore schedule = mock(WitnessScheduleStore.class);
+    Mockito.when(schedule.getActiveWitnesses()).thenReturn(Collections.singletonList(address));
+    BackupManager backup = mock(BackupManager.class);
+    Mockito.when(backup.getStatus()).thenReturn(BackupManager.BackupStatusEnum.MASTER);
+    CommonParameter parameter = mock(CommonParameter.class);
+    Mockito.when(parameter.isWitness()).thenReturn(true);
+    Mockito.when(parameter.isFastForward()).thenReturn(true);
+    InetSocketAddress peer = new InetSocketAddress("127.0.0.1", 10001);
+    Channel channel = mock(Channel.class);
+    Mockito.when(channel.getInetAddress()).thenReturn(peer.getAddress());
+    Node node = new Node(NetUtil.getNodeId(), peer.getHostString(), null, peer.getPort());
+    DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
+    long previous = store.getAllowSlhDsa();
+    P2pConfig previousConfig = TronNetService.getP2pConfig();
+    try (MockedStatic<Args> args = Mockito.mockStatic(Args.class, Mockito.CALLS_REAL_METHODS)) {
+      args.when(Args::getLocalWitnesses).thenReturn(witnesses);
+      store.saveAllowSlhDsa(0);
+      RelayService relay = new RelayService();
+      try {
+        ReflectUtils.setFieldValue(relay, "parameter", parameter);
+        ReflectUtils.setFieldValue(relay, "fastForwardNodes", Collections.singletonList(peer));
+        ReflectUtils.setFieldValue(relay, "manager", dbManager);
+        ReflectUtils.setFieldValue(relay, "witnessScheduleStore", schedule);
+        ReflectUtils.setFieldValue(relay, "backupManager", backup);
+        ReflectUtils.setFieldValue(relay, "tronNetDelegate", mock(TronNetDelegate.class));
+        ReflectUtils.setFieldValue(tronNetService, "p2pConfig", new P2pConfig());
+        long timestamp = System.currentTimeMillis();
+        for (long mode = 0; mode <= 3; mode++) {
+          store.saveAllowSlhDsa(mode);
+          HelloMessage hello = new HelloMessage(node, timestamp + mode, chainBaseManager);
+          relay.fillHelloMessage(hello, channel);
+          HelloMessage received = (HelloMessage) TronMessageFactory.create(hello.getSendBytes());
+          Assert.assertEquals(address, received.getHelloMessage().getAddress());
+          Assert.assertEquals(key.getScheme(),
+              received.getHelloMessage().getPqAuthSig().getScheme());
+          Assert.assertTrue("mode " + mode, relay.checkHelloMessage(received, channel));
+        }
+      } finally {
+        ReflectUtils.setFieldValue(tronNetService, "p2pConfig", previousConfig);
+        relay.close();
+      }
+    } finally {
+      store.saveAllowSlhDsa(previous);
+    }
+  }
+
   private void checkPqHello(PQSignature pqKeypair, PQSignature strayKeypair,
       long previousAllow, LongConsumer setAllow, boolean relayAllowed) throws Exception {
     byte[] pqAddress = pqKeypair.getAddress();
@@ -601,15 +660,10 @@ public class RelayServiceTest extends BaseTest {
           .build());
       Assert.assertFalse(service.checkHelloMessage(helloMessage, channel));
 
-      // Scheme not activated on chain → reject.
+      // A supported witness key can authenticate the relay before proposal activation.
       setAllow.accept(0L);
-      Assert.assertFalse(service.checkHelloMessage(received, channel));
-      if (pqKeypair.getScheme() == Protocol.PQScheme.SLH_DSA_SHA2_128F) {
-        setAllow.accept(2L);
-        Assert.assertFalse(service.checkHelloMessage(received, channel));
-      }
-      setAllow.accept(1L);
       Assert.assertTrue(service.checkHelloMessage(received, channel));
+      Assert.assertFalse(service.checkHelloMessage(received, channel));
     } finally {
       setAllow.accept(previousAllow);
       if (previousActive != null) {

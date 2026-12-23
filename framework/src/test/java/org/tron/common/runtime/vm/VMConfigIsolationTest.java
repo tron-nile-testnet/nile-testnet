@@ -100,14 +100,14 @@ public class VMConfigIsolationTest {
 
   @Test
   public void testSnapshotGlobalPreservesGovernanceFlags() {
-    VMConfig.initAllowSlhDsa(1);
+    VMConfig.initAllowTvmSlhDsa(true);
     VMConfig.initAllowOptimizeTvmStorageKey(1);
     VMConfig.initAllowStrictEcdsaValidation(1);
     VMConfig.initAllowTvmVotePowerOptimization(1);
     VMConfig.initAllowTvmResourceOptimization(1);
     VMConfig.Snapshot snapshot = snapshotGlobal();
 
-    VMConfig.initAllowSlhDsa(0);
+    VMConfig.initAllowTvmSlhDsa(false);
     VMConfig.initAllowOptimizeTvmStorageKey(0);
     VMConfig.initAllowStrictEcdsaValidation(0);
     VMConfig.initAllowTvmVotePowerOptimization(0);
