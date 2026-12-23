@@ -345,7 +345,7 @@ public class VMConfig {
     return current().allowFnDsa512;
   }
 
-  public static boolean allowSlhDsa() {
+  public static boolean allowTvmSlhDsa() {
     return current().allowTvmSlhDsa;
   }
 

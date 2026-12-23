@@ -728,8 +728,8 @@ public class PQPrecompiledContracts {
     public long getEnergyForData(byte[] data) {
       // When SLH-DSA is disabled, keep the legacy fallback rate for malformed calldata
       // and price SLH-DSA entries at the same rate as unknown schemes.
-      boolean allowSlhDsa = VMConfig.allowSlhDsa();
-      int worstPqEnergy = allowSlhDsa ? SLHDSA_ENERGY_PER_SIGN : WORST_PQ_ENERGY;
+      boolean allowTvmSlhDsa = VMConfig.allowTvmSlhDsa();
+      int worstPqEnergy = allowTvmSlhDsa ? SLHDSA_ENERGY_PER_SIGN : WORST_PQ_ENERGY;
       int worstEnergy = StrictMathWrapper.max(ECDSA_ENERGY_PER_SIGN, worstPqEnergy);
       try {
         DataWord[] words = DataWord.parseArray(data);
@@ -747,7 +747,7 @@ public class PQPrecompiledContracts {
           int tag = words[schemeOff + 1 + i].intValueSafe();
           PQScheme s = PQScheme.forNumber(tag);
           Integer cost = s == null ? null : PQ_ENERGY.get(s);
-          if (cost == null || (s == PQScheme.SLH_DSA_SHA2_128S && !allowSlhDsa)) {
+          if (cost == null || (s == PQScheme.SLH_DSA_SHA2_128S && !allowTvmSlhDsa)) {
             cost = worstPqEnergy;
           }
           energy += cost;
@@ -855,7 +855,7 @@ public class PQPrecompiledContracts {
           if (scheme == PQScheme.ML_DSA_44 && !VMConfig.allowMlDsa44()) {
             return Pair.of(true, DATA_FALSE);
           }
-          if (scheme == PQScheme.SLH_DSA_SHA2_128S && !VMConfig.allowSlhDsa()) {
+          if (scheme == PQScheme.SLH_DSA_SHA2_128S && !VMConfig.allowTvmSlhDsa()) {
             // Before PQ2 tag 3 was unknown, so the subcall failed without a refund.
             return ForkController.instance().pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)
                 ? Pair.of(true, DATA_FALSE) : Pair.of(false, EMPTY_BYTE_ARRAY);

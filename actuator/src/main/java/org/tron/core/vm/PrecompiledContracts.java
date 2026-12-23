@@ -358,11 +358,8 @@ public class PrecompiledContracts {
       return p256Verify;
     }
 
-    // 0x0200001a ValidateMultiPQSig is algorithm-agnostic and dispatches per entry,
-    // so it is available whenever ANY registered PQ scheme is active. Per-entry
-    // runtime checks inside the precompile still reject scheme tags whose
-    // proposal hasn't passed.
-    if (VMConfig.allowFnDsa512() || VMConfig.allowMlDsa44() || VMConfig.allowSlhDsa()) {
+    // ValidateMultiPQSig checks each entry against its scheme's TVM flag.
+    if (VMConfig.allowFnDsa512() || VMConfig.allowMlDsa44() || VMConfig.allowTvmSlhDsa()) {
       if (address.equals(validateMultiPqSigAddr)) {
         return validateMultiPqSig;
       }
@@ -379,7 +376,7 @@ public class PrecompiledContracts {
       }
     }
 
-    if (VMConfig.allowSlhDsa()) {
+    if (VMConfig.allowTvmSlhDsa()) {
       if (address.equals(verifySlhDsaAddr)) {
         return verifySlhDsa;
       }
