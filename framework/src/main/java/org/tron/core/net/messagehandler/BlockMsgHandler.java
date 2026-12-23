@@ -65,6 +65,8 @@ public class BlockMsgHandler implements TronMsgHandler {
           "Invalid witness address size: " + witnessAddressSize);
     }
 
+    // Use the highest limit, not the current one: blocks packed before the limit was lowered
+    // may still arrive on a fork.
     if (blockCapsule.getInstance().getSerializedSize()
         > BlockSizeLimit.getHistoryMaxBlockMessageSize()) {
       logger.error("Receive bad block {} from peer {}, block size over limit",
