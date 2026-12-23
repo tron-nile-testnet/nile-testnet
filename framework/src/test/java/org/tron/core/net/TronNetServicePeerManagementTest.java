@@ -71,7 +71,7 @@ public class TronNetServicePeerManagementTest {
       context.service.start();
       // The mocked p2p service does not set it.
       Parameter.p2pConfig = context.p2pConfig;
-      Assert.assertEquals(Parameter.MAX_MESSAGE_LENGTH, Parameter.getMaxFrameLength());
+      Assert.assertEquals(Parameter.MAX_MESSAGE_LENGTH, Parameter.getMaxMessageLengthOfAllTypes());
 
       // The running service picks up the new value without another call.
       blockSizeLimit.set(ChainConstant.MAX_BLOCK_SIZE_LIMIT);
@@ -80,7 +80,7 @@ public class TronNetServicePeerManagementTest {
             type == MessageTypes.BLOCK ? 20_002_000 : Parameter.MAX_MESSAGE_LENGTH,
             Parameter.getMaxMessageLength(type.asByte()));
       }
-      Assert.assertEquals(20_002_000, Parameter.getMaxFrameLength());
+      Assert.assertEquals(20_002_000, Parameter.getMaxMessageLengthOfAllTypes());
     } finally {
       Parameter.p2pConfig = previousConfig;
       context.restoreStatics();

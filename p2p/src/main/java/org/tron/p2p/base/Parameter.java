@@ -81,7 +81,7 @@ public class Parameter {
    * Returns the largest limit of any type. A frame is received and decompressed before its type
    * is known, so both steps use this limit; ChannelManager then applies the limit of the type.
    */
-  public static int getMaxFrameLength() {
+  public static int getMaxMessageLengthOfAllTypes() {
     P2pConfig config = p2pConfig;
     int max = MAX_MESSAGE_LENGTH;
     if (config != null) {
