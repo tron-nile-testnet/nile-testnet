@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntSupplier;
 import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 import org.tron.p2p.P2pConfig;
@@ -61,12 +62,35 @@ public class Parameter {
 
   public static final long DEFAULT_BAN_TIME = 60_000;
 
+  // Default message limit after the handshake; see P2pConfig#setMaxMessageLength.
   public static final int MAX_MESSAGE_LENGTH = 5 * 1024 * 1024;
 
   // Reject frames declaring 1 KiB or more until the HELLO handshake completes.
   public static final int MAX_PRE_HANDSHAKE_LENGTH = 1024;
 
   public static volatile P2pConfig p2pConfig;
+
+  /** Returns the limit of this message type, or the default before the service starts. */
+  public static int getMaxMessageLength(byte type) {
+    P2pConfig config = p2pConfig;
+    return config == null ? MAX_MESSAGE_LENGTH
+        : config.getMaxMessageLengths().getOrDefault(type, () -> MAX_MESSAGE_LENGTH).getAsInt();
+  }
+
+  /**
+   * Returns the largest limit of any type. A frame is received and decompressed before its type
+   * is known, so both steps use this limit; ChannelManager then applies the limit of the type.
+   */
+  public static int getMaxMessageLengthOfAllTypes() {
+    P2pConfig config = p2pConfig;
+    int max = MAX_MESSAGE_LENGTH;
+    if (config != null) {
+      for (IntSupplier length : config.getMaxMessageLengths().values()) {
+        max = StrictMath.max(max, length.getAsInt());
+      }
+    }
+    return max;
+  }
 
   public static volatile List<P2pEventHandler> handlerList = new ArrayList<>();
 

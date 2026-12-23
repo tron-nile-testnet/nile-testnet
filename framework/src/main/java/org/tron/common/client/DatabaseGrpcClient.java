@@ -35,13 +35,16 @@ public class DatabaseGrpcClient {
     databaseBlockingStub = DatabaseGrpc.newBlockingStub(channel);
   }
 
-  public Block getBlock(long blockNum) {
+  /** Fetches a block, accepting a response of at most {@code maxMessageSize} bytes. */
+  public Block getBlock(long blockNum, int maxMessageSize) {
+    DatabaseGrpc.DatabaseBlockingStub stub =
+        databaseBlockingStub.withMaxInboundMessageSize(maxMessageSize);
     if (blockNum < 0) {
-      return databaseBlockingStub.getNowBlock(EmptyMessage.newBuilder().build());
+      return stub.getNowBlock(EmptyMessage.newBuilder().build());
     }
     NumberMessage.Builder builder = NumberMessage.newBuilder();
     builder.setNum(blockNum);
-    return databaseBlockingStub.getBlockByNum(builder.build());
+    return stub.getBlockByNum(builder.build());
   }
 
   public void shutdown() {

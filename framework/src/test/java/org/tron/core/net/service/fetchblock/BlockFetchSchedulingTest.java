@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.tron.common.utils.Pair;
 import org.tron.common.utils.ReflectUtils;
@@ -37,6 +38,7 @@ import org.tron.core.ChainBaseManager;
 import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.BlockCapsule.BlockId;
 import org.tron.core.config.Parameter.NetConstants;
+import org.tron.core.net.BlockSizeLimitRule;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.adv.BlockMessage;
 import org.tron.core.net.message.adv.FetchInvDataMessage;
@@ -48,6 +50,9 @@ import org.tron.p2p.connection.Channel;
 import org.tron.protos.Protocol.Inventory.InventoryType;
 
 public class BlockFetchSchedulingTest {
+
+  @Rule
+  public final BlockSizeLimitRule blockSizeLimit = new BlockSizeLimitRule();
 
   private FetchBlockService fetch;
   private AdvService adv;

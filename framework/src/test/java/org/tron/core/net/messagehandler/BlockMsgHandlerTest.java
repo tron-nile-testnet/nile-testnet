@@ -344,6 +344,48 @@ public class BlockMsgHandlerTest extends BaseTest {
   }
 
   @Test
+  public void testBlockSizeCheckFollowsTheLimitInEffect() throws Exception {
+    BlockCapsule block = signedWitnessBlock(Parameter.ChainConstant.BLOCK_SIZE + 100_000);
+    Assert.assertTrue(block.getInstance().getSerializedSize()
+        > Parameter.ChainConstant.BLOCK_SIZE + 1_000);
+    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
+    try {
+      TronNetDelegate delegate = witnessDelegate(false, block.getWitnessAddress());
+      AdvService adv = Mockito.mock(AdvService.class);
+      BlockMsgHandler ingress = witnessHandler(delegate, adv, Mockito.mock(SyncService.class));
+      BlockMessage message = new BlockMessage(block);
+      PeerConnection sender = witnessPeer();
+      sender.getAdvInvRequest().put(new Item(message.getBlockId(), InventoryType.BLOCK), 0L);
+      try {
+        ingress.processMessage(sender, message);
+        Assert.fail("a block over the limit in effect must be rejected");
+      } catch (P2pException e) {
+        assertEquals(P2pException.TypeEnum.BAD_MESSAGE, e.getType());
+        assertEquals("block size over limit", e.getMessage());
+      }
+      Mockito.verify(delegate, Mockito.never()).processBlock(any(BlockCapsule.class), anyBoolean());
+      Mockito.verify(adv, Mockito.never()).broadcast(any());
+
+      // Once a MAX_BLOCK_SIZE proposal raises the limit, the same block is forwarded and processed.
+      store.saveMaxBlockSize(5_000_000L);
+      delegate = witnessDelegate(false, block.getWitnessAddress());
+      adv = Mockito.mock(AdvService.class);
+      ingress = witnessHandler(delegate, adv, Mockito.mock(SyncService.class));
+      message = new BlockMessage(block);
+      sender = witnessPeer();
+      sender.getAdvInvRequest().put(new Item(message.getBlockId(), InventoryType.BLOCK), 0L);
+
+      ingress.processMessage(sender, message);
+
+      Mockito.verify(adv).broadcast(any(BlockMessage.class));
+      Mockito.verify(delegate).processBlock(any(BlockCapsule.class), Mockito.eq(false));
+    } finally {
+      store.saveMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
+      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
+    }
+  }
+
+  @Test
   public void testWitnessValidatedBeforeBroadcastAndProcessing() throws Exception {
     for (boolean fastForward : new boolean[]{false, true}) {
       BlockCapsule block = signedWitnessBlock();
@@ -565,13 +607,17 @@ public class BlockMsgHandlerTest extends BaseTest {
   }
 
   private BlockCapsule signedWitnessBlock() {
+    return signedWitnessBlock(80);
+  }
+
+  private BlockCapsule signedWitnessBlock(int dataSize) {
     ECKey key = ECKey.fromPrivate(BigInteger.TEN);
     BlockCapsule block = new BlockCapsule(1, Sha256Hash.ZERO_HASH, 1234,
         ByteString.copyFrom(key.getAddress()));
     // A padded transaction signature must survive witness normalization, including sync handoff.
     Transaction transaction = Transaction.newBuilder()
         .setRawData(Transaction.raw.newBuilder().setTimestamp(1234)
-            .setData(ByteString.copyFrom(new byte[80]))
+            .setData(ByteString.copyFrom(new byte[dataSize]))
             .addContract(Transaction.Contract.newBuilder()
                 .setType(Transaction.Contract.ContractType.TransferContract)))
         .addSignature(ByteString.copyFrom(new byte[68])).build();

@@ -84,6 +84,7 @@ import org.tron.core.capsule.AccountCapsule;
 import org.tron.core.capsule.AssetIssueCapsule;
 import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.BytesCapsule;
+import org.tron.core.capsule.ProposalCapsule;
 import org.tron.core.capsule.ReceiptCapsule;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.capsule.TransactionInfoCapsule;
@@ -119,6 +120,7 @@ import org.tron.core.exception.VMIllegalException;
 import org.tron.core.exception.ValidateScheduleException;
 import org.tron.core.exception.ValidateSignatureException;
 import org.tron.core.exception.ZksnarkException;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.store.AccountStore;
 import org.tron.core.store.CodeStore;
@@ -127,6 +129,7 @@ import org.tron.core.store.ExchangeStore;
 import org.tron.core.store.ExchangeV2Store;
 import org.tron.core.store.IncrementalMerkleTreeStore;
 import org.tron.core.store.StoreFactory;
+import org.tron.core.utils.ProposalUtil.ProposalType;
 import org.tron.protos.Protocol;
 import org.tron.protos.Protocol.Account;
 import org.tron.protos.Protocol.AccountType;
@@ -2002,6 +2005,86 @@ public class ManagerTest extends BaseMethodTest {
     Assert.assertTrue(pushing.isEmpty());
     verify(tx, never()).validatePubSignature(chainManager.getAccountStore(),
         chainManager.getDynamicPropertiesStore());
+  }
+
+  @Test
+  public void generateBlockPacksAgainstProposalLimit() throws Exception {
+    dbManager.stopRePushThread();
+    byte[] witnessKey = ByteArray.fromHexString(privateKey);
+    byte[] witness = ECKey.fromPrivate(witnessKey).getAddress();
+    chainManager.getWitnessScheduleStore().saveActiveWitnesses(new ArrayList<>());
+    chainManager.addWitness(ByteString.copyFrom(witness));
+    long time = 1533529947843L;
+    BlockCapsule parent = new BlockCapsule(blockGenerate.getSignedBlock(
+        ByteString.copyFrom(witness), time, witnessKey));
+    dbManager.pushBlock(parent);
+
+    ECKey ownerKey = new ECKey(Utils.getRandom());
+    byte[] owner = ownerKey.getAddress();
+    chainManager.getAccountStore().put(owner, new AccountCapsule(Protocol.Account.newBuilder()
+        .setAddress(ByteString.copyFrom(owner)).setBalance(1_000_000_000L).build()));
+    TransactionCapsule tx = transfer(owner, witness, 1L, parent, time + 60_000L);
+    tx.sign(ownerKey.getPrivKeyBytes());
+    // Written before pushTransaction: pending transactions run in a session that
+    // generateBlock resets. The header alone leaves no room for the transaction.
+    DynamicPropertiesStore store = chainManager.getDynamicPropertiesStore();
+    store.saveMaxBlockSize(tx.computeTrxSizeForBlockMessage());
+    Assert.assertTrue(dbManager.pushTransaction(tx));
+
+    Param.Miner miner = Param.getInstance().new Miner(witnessKey,
+        ByteString.copyFrom(witness), ByteString.copyFrom(witness));
+    synchronized (dbManager) {
+      BlockCapsule block = dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE);
+      Assert.assertNotNull(block);
+      Assert.assertEquals(0, block.getTransactions().size());
+
+      dbManager.getPendingTransactions().add(tx);
+      store.saveMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
+      block = dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE);
+      Assert.assertNotNull(block);
+      Assert.assertEquals(1, block.getTransactions().size());
+      Assert.assertEquals(tx.getTransactionId(),
+          block.getTransactions().get(0).getTransactionId());
+    }
+  }
+
+  @Test
+  public void producedMaintenanceBlockRaisesTheBlockSizeLimit() throws Exception {
+    dbManager.stopRePushThread();
+    byte[] witnessKey = ByteArray.fromHexString(privateKey);
+    ByteString witness = ByteString.copyFrom(ECKey.fromPrivate(witnessKey).getAddress());
+    chainManager.getWitnessScheduleStore().saveActiveWitnesses(new ArrayList<>());
+    chainManager.addWitness(witness);
+    long time = 1533529947843L;
+    dbManager.pushBlock(new BlockCapsule(blockGenerate.getSignedBlock(witness, time, witnessKey)));
+
+    // The next block is a maintenance block that applies a MAX_BLOCK_SIZE proposal approved by
+    // the only active witness.
+    DynamicPropertiesStore store = chainManager.getDynamicPropertiesStore();
+    store.saveNextMaintenanceTime(time + 3000);
+    ProposalCapsule proposal = new ProposalCapsule(witness, 1);
+    proposal.setParameters(
+        Collections.singletonMap(ProposalType.MAX_BLOCK_SIZE.getCode(), 5_000_000L));
+    proposal.setExpirationTime(time + 3000);
+    proposal.addApproval(witness);
+    chainManager.getProposalStore().put(proposal.createDbKey(), proposal);
+    store.saveLatestProposalNum(1);
+
+    Param.Miner miner = Param.getInstance().new Miner(witnessKey, witness, witness);
+    Assert.assertEquals(Parameter.ChainConstant.BLOCK_SIZE + 1_000,
+        BlockSizeLimit.getHistoryMaxBlockMessageSize());
+    synchronized (dbManager) {
+      // Produced and pushed here, as BlockHandleImpl.produce does.
+      dbManager.pushBlock(dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE));
+      Assert.assertEquals(5_000_000L, store.getMaxBlockSize());
+      Assert.assertEquals(5_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
+
+      // Lowering the value leaves the network limit at the highest one.
+      store.saveMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
+      dbManager.pushBlock(dbManager.generateBlock(miner, time + 6000, Long.MAX_VALUE));
+      Assert.assertEquals(Parameter.ChainConstant.BLOCK_SIZE, store.getMaxBlockSize());
+      Assert.assertEquals(5_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
+    }
   }
 
   @Test

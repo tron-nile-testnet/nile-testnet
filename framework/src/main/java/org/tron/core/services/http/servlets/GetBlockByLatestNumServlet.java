@@ -19,7 +19,6 @@ import org.tron.core.services.http.HttpApi.Surface;
     surfaces = {Surface.FULL, Surface.SOLIDITY, Surface.PBFT, Surface.SOLIDITY_NODE})
 public class GetBlockByLatestNumServlet extends RateLimiterServlet {
 
-  private static final long BLOCK_LIMIT_NUM = 100;
   @Autowired
   private Wallet wallet;
 
@@ -44,7 +43,7 @@ public class GetBlockByLatestNumServlet extends RateLimiterServlet {
 
   private void fillResponse(boolean visible, long num, HttpServletResponse response)
       throws IOException {
-    if (num > 0 && num < BLOCK_LIMIT_NUM) {
+    if (num > 0 && num < wallet.getBlockRangeLimit()) {
       BlockList reply = wallet.getBlockByLatestNum(num);
       if (reply != null) {
         response.getWriter().println(Util.printBlockList(reply, visible));

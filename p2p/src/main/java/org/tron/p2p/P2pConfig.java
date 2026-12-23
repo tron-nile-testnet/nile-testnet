@@ -5,9 +5,13 @@ import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.IntSupplier;
 import lombok.Data;
+import org.tron.p2p.base.Parameter;
 import org.tron.p2p.dns.update.PublishConfig;
 import org.tron.p2p.utils.NetUtil;
 
@@ -32,6 +36,8 @@ public class P2pConfig {
   private boolean discoverEnable = true;
   private boolean disconnectionPolicyEnable = false;
   private boolean nodeDetectEnable = false;
+  // Limits of the message types that do not use Parameter.MAX_MESSAGE_LENGTH.
+  private final Map<Byte, IntSupplier> maxMessageLengths = new ConcurrentHashMap<>();
 
   //dns read config
   private List<String> treeUrls = new ArrayList<>();
@@ -41,5 +47,10 @@ public class P2pConfig {
 
   public void setActiveNodes(List<InetSocketAddress> activeNodes) {
     this.activeNodes = new CopyOnWriteArrayList<>(activeNodes);
+  }
+
+  /** Sets the limit of one message type, read on every check; other types keep the default. */
+  public void setMaxMessageLength(byte type, IntSupplier length) {
+    maxMessageLengths.put(type, length);
   }
 }

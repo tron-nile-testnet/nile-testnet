@@ -192,6 +192,7 @@ import org.tron.core.exception.TransactionExpirationException;
 import org.tron.core.exception.VMIllegalException;
 import org.tron.core.exception.ValidateSignatureException;
 import org.tron.core.exception.ZksnarkException;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.TronNetService;
 import org.tron.core.net.message.adv.TransactionMessage;
@@ -273,9 +274,10 @@ public class Wallet {
   // the authoritative bound is checkBigIntegerRange: uint256 max is 78 decimal digits,
   // this only keeps the string short enough to convert cheaply
   private static final int MAX_SHIELDED_AMOUNT_LENGTH = 80;
-  private static final String SHIELDED_TRANSACTION_SCAN_RANGE =
-      "request requires start_block_index >= 0 && end_block_index > "
-          + "start_block_index && end_block_index - start_block_index <= 1000";
+  // Blocks one range block query may cover at the default block size limit.
+  private static final long BLOCK_RANGE_LIMIT = 100;
+  // Blocks one shielded note scan may cover at the default block size limit.
+  private static final long SHIELDED_SCAN_RANGE_LIMIT = 1000;
   // ABI: pos(32) + cm(32) + cv(32) + epk(32) + ciphertext bytes32[21](672)
   private static final int SHIELDED_TRC20_NOTE_LOG_SIZE = 800;
   private static String addressPreFixString = Constant.ADD_PRE_FIX_STRING_MAINNET;//default testnet
@@ -1759,6 +1761,11 @@ public class Wallet {
         .build());
 
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
+        .setKey("getMaxBlockSize")
+        .setValue(dbManager.getDynamicPropertiesStore().getMaxBlockSize())
+        .build());
+
+    builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
         .setKey("getAllowOptimizeTvmStorage")
         .setValue(dbManager.getDynamicPropertiesStore().getAllowOptimizeTvmStorage())
         .build());
@@ -2097,6 +2104,35 @@ public class Wallet {
       logger.warn(e.getMessage());
     }
     return block;
+  }
+
+  /**
+   * Most blocks one range block query may cover; fewer as the highest block size limit grows,
+   * so a response covers the same bytes.
+   */
+  public long getBlockRangeLimit() {
+    return scaleByHistoryHighestMaxBlockSize(BLOCK_RANGE_LIMIT);
+  }
+
+  /**
+   * Most blocks one shielded note scan may cover; fewer as the highest block size limit grows,
+   * since a scan holds all its blocks in memory at once.
+   */
+  public long getShieldedScanRangeLimit() {
+    return scaleByHistoryHighestMaxBlockSize(SHIELDED_SCAN_RANGE_LIMIT);
+  }
+
+  private void checkShieldedScanRange(long startNum, long endNum) throws BadItemException {
+    long limit = getShieldedScanRangeLimit();
+    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= limit)) {
+      throw new BadItemException("request requires start_block_index >= 0 && end_block_index > "
+          + "start_block_index && end_block_index - start_block_index <= " + limit);
+    }
+  }
+
+  private long scaleByHistoryHighestMaxBlockSize(long blocks) {
+    return BlockSizeLimit.scaleByBlockSize(blocks,
+        chainBaseManager.getDynamicPropertiesStore().getHistoryHighestMaxBlockSize());
   }
 
   public BlockList getBlocksByLimitNext(long number, long limit) {
@@ -3633,10 +3669,7 @@ public class Wallet {
   private GrpcAPI.DecryptNotes queryNoteByIvk(long startNum, long endNum, byte[] ivk)
       throws BadItemException, ZksnarkException {
     GrpcAPI.DecryptNotes.Builder builder = GrpcAPI.DecryptNotes.newBuilder();
-    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= 1000)) {
-      throw new BadItemException(
-          SHIELDED_TRANSACTION_SCAN_RANGE);
-    }
+    checkShieldedScanRange(startNum, endNum);
     BlockList blockList = this.getBlocksByLimitNext(startNum, endNum - startNum);
     for (Block block : blockList.getBlockList()) {
       for (Transaction transaction : block.getTransactionsList()) {
@@ -3746,10 +3779,7 @@ public class Wallet {
     checkAllowShieldedTransactionApi();
 
     GrpcAPI.DecryptNotes.Builder builder = GrpcAPI.DecryptNotes.newBuilder();
-    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= 1000)) {
-      throw new BadItemException(
-          SHIELDED_TRANSACTION_SCAN_RANGE);
-    }
+    checkShieldedScanRange(startNum, endNum);
     BlockList blockList = this.getBlocksByLimitNext(startNum, endNum - startNum);
     for (Block block : blockList.getBlockList()) {
       for (Transaction transaction : block.getTransactionsList()) {
@@ -4196,10 +4226,7 @@ public class Wallet {
   private DecryptNotesTRC20 queryTRC20NoteByIvk(long startNum, long endNum,
       byte[] shieldedTRC20ContractAddress, byte[] ivk, byte[] ak, byte[] nk)
       throws BadItemException, ZksnarkException, ContractExeException {
-    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= 1000)) {
-      throw new BadItemException(
-          SHIELDED_TRANSACTION_SCAN_RANGE);
-    }
+    checkShieldedScanRange(startNum, endNum);
 
     DecryptNotesTRC20.Builder builder = DecryptNotesTRC20.newBuilder();
     BlockList blockList = this.getBlocksByLimitNext(startNum, endNum - startNum);
@@ -4401,10 +4428,7 @@ public class Wallet {
     checkAllowShieldedTransactionApi();
 
     DecryptNotesTRC20.Builder builder = DecryptNotesTRC20.newBuilder();
-    if (!(startNum >= 0 && endNum > startNum && endNum - startNum <= 1000)) {
-      throw new BadItemException(
-          SHIELDED_TRANSACTION_SCAN_RANGE);
-    }
+    checkShieldedScanRange(startNum, endNum);
     BlockList blockList = this.getBlocksByLimitNext(startNum, endNum - startNum);
     for (Block block : blockList.getBlockList()) {
       for (Transaction transaction : block.getTransactionsList()) {

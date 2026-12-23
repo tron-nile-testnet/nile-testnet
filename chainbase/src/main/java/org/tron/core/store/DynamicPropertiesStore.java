@@ -4,6 +4,7 @@ import static org.tron.common.math.Maths.max;
 import static org.tron.core.Constant.MAX_PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.Constant.MIN_PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.config.Parameter.ChainConstant.BLOCK_PRODUCED_INTERVAL;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.core.config.Parameter.ChainConstant.DELEGATE_PERIOD;
 
 import com.google.protobuf.ByteString;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
+import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.Sha256Hash;
@@ -268,6 +270,14 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
   private static final byte[] ALLOW_FN_DSA_512 = "ALLOW_FN_DSA_512".getBytes();
 
   private static final byte[] ALLOW_ML_DSA_44 = "ALLOW_ML_DSA_44".getBytes();
+
+  private static final byte[] MAX_BLOCK_SIZE = "MAX_BLOCK_SIZE".getBytes();
+
+  // The highest block size limit ever in effect. Blocks packed before the limit is lowered can
+  // still arrive on a fork and are still queried, so receiving blocks and querying history
+  // follow this value; only packing follows the current one.
+  private static final byte[] HISTORY_HIGHEST_MAX_BLOCK_SIZE =
+      "HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes();
 
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
@@ -3159,6 +3169,28 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   public boolean allowMlDsa44() {
     return getAllowMlDsa44() == 1L;
+  }
+
+  /** Returns the block size limit in bytes; use the default 2MB BLOCK_SIZE until a proposal changes it. */
+  public long getMaxBlockSize() {
+    return Optional.ofNullable(getUnchecked(MAX_BLOCK_SIZE))
+        .map(BytesCapsule::getData)
+        .map(ByteArray::toLong)
+        .orElse((long) BLOCK_SIZE);
+  }
+
+  public long getHistoryHighestMaxBlockSize() {
+    return Optional.ofNullable(getUnchecked(HISTORY_HIGHEST_MAX_BLOCK_SIZE))
+        .map(BytesCapsule::getData)
+        .map(ByteArray::toLong)
+        .orElseGet(this::getMaxBlockSize);
+  }
+
+  public void saveMaxBlockSize(long value) {
+    // Read before the current value is overwritten: the getter falls back to it.
+    long highest = StrictMathWrapper.max(getHistoryHighestMaxBlockSize(), value);
+    this.put(HISTORY_HIGHEST_MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(highest)));
+    this.put(MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(value)));
   }
 
   /**

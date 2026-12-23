@@ -110,6 +110,27 @@ public class P2pPreHandshakeFrameDecoderTest {
   }
 
   @Test
+  public void completedHandshakeUsesTheLargestConfiguredLimit() throws Exception {
+    int limit = Parameter.MAX_MESSAGE_LENGTH * 2;
+    Parameter.p2pConfig.setMaxMessageLength((byte) 2, () -> limit);
+    Parameter.p2pConfig.setMaxMessageLength((byte) 3, () -> limit - 1);
+
+    TestChannel peer = newPeer();
+    EmbeddedChannel socket = sockets.get(0);
+    peer.setFinishHandshake(true);
+    // A declaration under the raised limit waits for its payload.
+    Assert.assertFalse(socket.writeInbound(frameLength(limit - 1)));
+    Assert.assertTrue(socket.isActive());
+    Assert.assertNull(peer.rejection);
+
+    TestChannel bigPeer = newPeer();
+    EmbeddedChannel bigSocket = sockets.get(1);
+    bigPeer.setFinishHandshake(true);
+    Assert.assertFalse(bigSocket.writeInbound(frameLength(limit)));
+    assertBadMessage(bigPeer, bigSocket);
+  }
+
+  @Test
   public void handshakeCompletionAppliesToTheNextFrameInTheSameReadBatch() {
     TestChannel peer = newPeer();
     EmbeddedChannel socket = sockets.get(0);

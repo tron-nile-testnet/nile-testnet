@@ -1042,18 +1042,67 @@ public class ProposalUtilTest extends BaseTest {
 
   @Test
   public void blockVersionCheck() {
-    // Block version 40 advertises VERSION_4_8_3_PQ1: the CLOSE_EXCHANGE
-    // fork is live-ready. Activation still requires the 80% witness fork voting of
-    // VERSION_4_8_3_PQ1, and closing exchanges additionally requires a committee proposal, so
-    // the version bump alone does not change consensus behaviour.
-    Assert.assertEquals(41, Parameter.ChainConstant.BLOCK_VERSION);
+    // Block version 42 advertises VERSION_4_8_3_PQ2, which gates the MAX_BLOCK_SIZE proposal.
+    // Activation still requires the 80% witness fork voting of VERSION_4_8_3_PQ2, and raising
+    // the block size additionally requires a committee proposal, so the version bump alone does
+    // not change consensus behaviour.
+    Assert.assertEquals(42, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(40, ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue());
+    Assert.assertEquals(41, ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
     Assert.assertEquals(Parameter.ChainConstant.BLOCK_VERSION,
-        ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
+        ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue());
+    Assert.assertEquals(80, ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getHardForkRate());
+    Assert.assertEquals(1006L, ProposalType.MAX_BLOCK_SIZE.getCode());
     // The previous hard fork stays strictly below the advertised block version.
-    Assert.assertTrue("VERSION_4_8_2_4_PQ1 must be below BLOCK_VERSION",
-        ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue()
+    Assert.assertTrue("VERSION_4_8_3_PQ1 must be below BLOCK_VERSION",
+        ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue()
             < Parameter.ChainConstant.BLOCK_VERSION);
+  }
+
+  @Test
+  public void validateMaxBlockSize() {
+    long code = ProposalType.MAX_BLOCK_SIZE.getCode();
+    long minSize = Parameter.ChainConstant.BLOCK_SIZE;
+    long maxSize = Parameter.ChainConstant.MAX_BLOCK_SIZE_LIMIT;
+    String rangeError = "Bad MAX_BLOCK_SIZE parameter value, valid range is [2000000, 20000000]";
+
+    forkUtils.init(dbManager.getChainBaseManager());
+    long maintenanceTimeInterval = forkUtils.getManager().getDynamicPropertiesStore()
+        .getMaintenanceTimeInterval();
+    long hardForkTime =
+        ((ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getHardForkTime() - 1) / maintenanceTimeInterval
+            + 1) * maintenanceTimeInterval;
+    forkUtils.getManager().getDynamicPropertiesStore()
+        .saveLatestBlockHeaderTimestamp(hardForkTime + 1);
+    byte[] stats = new byte[27];
+    forkUtils.getManager().getDynamicPropertiesStore()
+        .statsByVersion(ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue(), stats);
+
+    // 1) PQ2 fork not passed -> the parameter id is unknown
+    ContractValidateException thrown = assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(dynamicPropertiesStore, forkUtils, code, minSize));
+    assertEquals("Bad chain parameter id [MAX_BLOCK_SIZE]", thrown.getMessage());
+
+    Arrays.fill(stats, (byte) 1);
+    forkUtils.getManager().getDynamicPropertiesStore()
+        .statsByVersion(ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue(), stats);
+
+    // 2) values outside [BLOCK_SIZE, MAX_BLOCK_SIZE_LIMIT] are rejected
+    thrown = assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(dynamicPropertiesStore, forkUtils, code, minSize - 1));
+    assertEquals(rangeError, thrown.getMessage());
+    thrown = assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(dynamicPropertiesStore, forkUtils, code, maxSize + 1));
+    assertEquals(rangeError, thrown.getMessage());
+
+    // 3) both bounds and a value inside the range are accepted
+    for (long value : new long[] {minSize, 5_000_000L, maxSize}) {
+      try {
+        ProposalUtil.validator(dynamicPropertiesStore, forkUtils, code, value);
+      } catch (ContractValidateException e) {
+        Assert.fail("Should accept MAX_BLOCK_SIZE " + value + ": " + e.getMessage());
+      }
+    }
   }
 
   @Test

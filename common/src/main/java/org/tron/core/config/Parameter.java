@@ -35,7 +35,8 @@ public class Parameter {
     VERSION_4_8_2_2_PQ1(38, 1596780000000L, 70),
     VERSION_4_8_2_3_PQ1(39, 1596780000000L, 70),
     VERSION_4_8_2_4_PQ1(40, 1596780000000L, 70),
-    VERSION_4_8_3_PQ1(41, 1596780000000L, 80);
+    VERSION_4_8_3_PQ1(41, 1596780000000L, 80),
+    VERSION_4_8_3_PQ2(42, 1596780000000L, 80);
     // if add a version, modify BLOCK_VERSION simultaneously
 
     @Getter
@@ -75,7 +76,9 @@ public class Parameter {
     public static final int MAX_VOTE_NUMBER = 30;
     public static final int SOLIDIFIED_THRESHOLD = 70; // 70%
     public static final int PRIVATE_KEY_LENGTH = 64;
-    public static final int BLOCK_SIZE = 2_000_000;
+    public static final int BLOCK_SIZE = 2_000_000; // 2 MB
+    // Upper bound of the MAX_BLOCK_SIZE proposal; BLOCK_SIZE is its default and lower bound.
+    public static final int MAX_BLOCK_SIZE_LIMIT = 20_000_000; // 20 MB
     public static final long CLOCK_MAX_DELAY = 3600000; // 3600 * 1000 ms
     public static final int BLOCK_PRODUCE_TIMEOUT_PERCENT = 50; // 50%
     public static final long PRECISION = 1_000_000;
@@ -84,7 +87,7 @@ public class Parameter {
     public static final int SINGLE_REPEAT = 1;
     public static final int BLOCK_FILLED_SLOTS_NUMBER = 128;
     public static final int MAX_FROZEN_NUMBER = 1;
-    public static final int BLOCK_VERSION = 41;
+    public static final int BLOCK_VERSION = 42;
     public static final long FROZEN_PERIOD = 86_400_000L;
     public static final long DELEGATE_PERIOD = 3 * 86_400_000L;
     public static final long TRX_PRECISION = 1000_000L;

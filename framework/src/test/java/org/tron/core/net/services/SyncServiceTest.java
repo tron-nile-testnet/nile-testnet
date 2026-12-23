@@ -479,6 +479,58 @@ public class SyncServiceTest extends BaseMethodTest {
   }
 
   @Test
+  public void fetchBatchAndCacheFollowTheBlockSizeLimit() throws Exception {
+    Field field = PeerManager.class.getDeclaredField("peers");
+    field.setAccessible(true);
+    field.set(PeerManager.class, Collections.synchronizedList(new ArrayList<>()));
+    Channel c1 = mock(Channel.class);
+    Mockito.when(c1.getInetSocketAddress()).thenReturn(inetSocketAddress);
+    Mockito.when(c1.getInetAddress()).thenReturn(inetSocketAddress.getAddress());
+    PeerManager.add(ctx, c1);
+    peer = PeerManager.getPeers().get(0);
+    peer.setFetchAble(true);
+    for (int i = 1; i <= 120; i++) {
+      peer.getSyncBlockToFetch().add(new BlockCapsule.BlockId(Sha256Hash.ZERO_HASH, i));
+    }
+    Cache<BlockCapsule.BlockId, PeerConnection> requestBlockIds =
+        (Cache<BlockCapsule.BlockId, PeerConnection>)
+            ReflectUtils.getFieldObject(service, "requestBlockIds");
+    Map<UnparsedBlock, PeerConnection> blockWaitToProcess =
+        (Map<UnparsedBlock, PeerConnection>)
+            ReflectUtils.getFieldObject(service, "blockWaitToProcess");
+    try {
+      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
+      Assert.assertEquals(100, peer.getSyncBlockRequested().size());
+
+      // 200 waiting blocks leave room in the default 500 pending blocks.
+      peer.getSyncBlockRequested().clear();
+      requestBlockIds.invalidateAll();
+      ReflectUtils.setFieldValue(service, "maxRequestedBlockNum", 0L);
+      for (int i = 0; i < 200; i++) {
+        BlockCapsule.BlockId fillId = new BlockCapsule.BlockId(Sha256Hash.ZERO_HASH, 10000 + i);
+        blockWaitToProcess.put(new UnparsedBlock(fillId, new byte[0]), peer);
+      }
+      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
+      Assert.assertEquals(100, peer.getSyncBlockRequested().size());
+
+      // At 5 MB the 500 pending blocks become 200, so the waiting blocks fill them.
+      peer.getSyncBlockRequested().clear();
+      requestBlockIds.invalidateAll();
+      ReflectUtils.setFieldValue(service, "maxRequestedBlockNum", 0L);
+      chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(5_000_000L);
+      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
+      Assert.assertTrue(peer.getSyncBlockRequested().isEmpty());
+
+      // One request carries 40 blocks instead of 100.
+      blockWaitToProcess.clear();
+      ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
+      Assert.assertEquals(40, peer.getSyncBlockRequested().size());
+    } finally {
+      blockWaitToProcess.clear();
+    }
+  }
+
+  @Test
   public void testStartFetchSyncBlock() throws Exception {
     Field field = PeerManager.class.getDeclaredField("peers");
     field.setAccessible(true);

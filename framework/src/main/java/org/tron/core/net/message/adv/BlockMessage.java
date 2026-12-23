@@ -14,6 +14,7 @@ import org.tron.core.capsule.BlockCapsule.BlockId;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.exception.P2pException;
 import org.tron.core.exception.P2pException.TypeEnum;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.message.MessageTypes;
 import org.tron.core.net.message.TronMessage;
 import org.tron.protos.Protocol.Block;
@@ -42,7 +43,9 @@ public class BlockMessage extends TronMessage {
   }
 
   private void precheck(byte[] data) throws IOException, P2pException {
-    if (data.length > MAX_BLOCK_SIZE) {
+    // Use the highest limit, not the current one: blocks packed before the limit was lowered
+    // may still arrive on a fork.
+    if (data.length > BlockSizeLimit.getHistoryMaxBlockMessageSize()) {
       throw new P2pException(TypeEnum.BAD_MESSAGE, "block size over limit");
     }
     CodedInputStream input = CodedInputStream.newInstance(data);

@@ -45,14 +45,15 @@ public class ProtoUtil {
       return data;
     }
 
+    int maxLength = Parameter.getMaxMessageLengthOfAllTypes();
     int length = Snappy.uncompressedLength(data);
-    if (length >= Parameter.MAX_MESSAGE_LENGTH) {
+    if (length >= maxLength) {
       throw new P2pException(P2pException.TypeEnum.BIG_MESSAGE,
           "message is too big, len=" + length);
     }
 
     byte[] d2 = Snappy.uncompress(data);
-    if (d2.length >= Parameter.MAX_MESSAGE_LENGTH) {
+    if (d2.length >= maxLength) {
       throw new P2pException(P2pException.TypeEnum.BIG_MESSAGE,
           "uncompressed is too big, len=" + length);
     }
