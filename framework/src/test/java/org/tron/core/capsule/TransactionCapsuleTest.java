@@ -355,7 +355,7 @@ public class TransactionCapsuleTest extends BaseTest {
   }
 
   @Test
-  public void slhTransferRequiresActiveProposal() throws Exception {
+  public void slhTransferRequiresNativeVerification() throws Exception {
     SLHDSA key = new SLHDSA();
     putAccountWithPQPermission(PQ_OWNER_HEX, key.getPublicKey(), key.getScheme());
     Transaction tx = buildTransferTx(PQ_OWNER_HEX, 0);
@@ -366,12 +366,12 @@ public class TransactionCapsuleTest extends BaseTest {
     DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
     long previous = store.getAllowSlhDsa();
     try {
-      for (long mode : new long[]{0, 2}) {
+      for (long mode : new long[]{0, 3}) {
         store.saveAllowSlhDsa(mode);
         Assert.assertThrows(ValidateSignatureException.class,
             () -> signed.validateSignature(dbManager.getAccountStore(), store));
       }
-      for (long mode : new long[]{1, 3}) {
+      for (long mode : new long[]{1, 2}) {
         store.saveAllowSlhDsa(mode);
         TransactionCapsule fresh = new TransactionCapsule(signed.getInstance());
         Assert.assertTrue(fresh.validateSignature(dbManager.getAccountStore(), store));

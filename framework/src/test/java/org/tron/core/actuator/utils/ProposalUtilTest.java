@@ -1124,7 +1124,7 @@ public class ProposalUtilTest extends BaseTest {
   }
 
   @Test
-  public void slhProposalRequiresPq2AndControlsBothModes() throws Exception {
+  public void slhProposalRequiresPq2AndSupportsFourModes() throws Exception {
     ForkController fork = Mockito.mock(ForkController.class);
     long code = ProposalType.ALLOW_SLH_DSA.getCode();
     assertEquals(1002L, code);
@@ -1141,13 +1141,13 @@ public class ProposalUtilTest extends BaseTest {
     ConfigLoader.disable = false;
     try {
       assertSlhState(false, false);
-      for (long value : new long[]{1, 3, 2, 0}) {
+      for (long value : new long[]{1, 2, 3, 0}) {
         ProposalUtil.validator(dynamicPropertiesStore, fork, code, value);
         ProposalCapsule proposal = new ProposalCapsule(Protocol.Proposal.newBuilder()
             .putParameters(code, value).build());
         Assert.assertTrue(ProposalService.process(dbManager, proposal));
         assertEquals(value, dynamicPropertiesStore.getAllowSlhDsa());
-        assertSlhState(value == 1 || value == 3, value == 2 || value == 3);
+        assertSlhState(value == 1 || value == 2, value == 1 || value == 3);
         assertThrows(ContractValidateException.class,
             () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, value));
       }

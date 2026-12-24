@@ -1165,7 +1165,7 @@ public class WalletTest extends BaseTest {
   }
 
   @Test
-  public void testSlhDsaChainParameterReturnsBitmask() {
+  public void testSlhDsaChainParameterReturnsMode() {
     DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
     long previous = store.getAllowSlhDsa();
     try {

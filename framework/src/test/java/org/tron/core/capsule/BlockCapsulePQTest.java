@@ -311,7 +311,7 @@ public class BlockCapsulePQTest extends BaseTest {
   }
 
   @Test
-  public void fastSlhBlockRequiresNativeBit() throws Exception {
+  public void fastSlhBlockRequiresNativeVerification() throws Exception {
     PQSignature key = PQSchemeRegistry.fromSeed(PQScheme.SLH_DSA_SHA2_128F, new byte[48]);
     dbManager.getDynamicPropertiesStore().saveAllowMultiSign(1L);
     dbManager.getDynamicPropertiesStore().saveAllowMlDsa44(1L);
@@ -321,7 +321,9 @@ public class BlockCapsulePQTest extends BaseTest {
         ByteString.copyFrom(witnessAddress));
     long slot = dbManager.getChainBaseManager().getHeadBlockTimeStamp() + 3000;
     Assert.assertNull(dbManager.generateBlock(miner, slot, Long.MAX_VALUE));
-    dbManager.getDynamicPropertiesStore().saveAllowSlhDsa(1L);
+    dbManager.getDynamicPropertiesStore().saveAllowSlhDsa(3L);
+    Assert.assertNull(dbManager.generateBlock(miner, slot, Long.MAX_VALUE));
+    dbManager.getDynamicPropertiesStore().saveAllowSlhDsa(2L);
     BlockCapsule produced = dbManager.generateBlock(miner, slot, Long.MAX_VALUE);
     Assert.assertNotNull(produced);
     // Parse the produced block again, as a receiving node would do.
@@ -334,10 +336,10 @@ public class BlockCapsulePQTest extends BaseTest {
         block.getInstance().getBlockHeader().getSerializedSize()
             - block.getInstance().getBlockHeader().toBuilder().clearPqAuthSig()
                 .build().getSerializedSize());
-    dbManager.getDynamicPropertiesStore().saveAllowSlhDsa(3L);
+    dbManager.getDynamicPropertiesStore().saveAllowSlhDsa(1L);
     Assert.assertTrue(block.validateSignature(
         dbManager.getDynamicPropertiesStore(), dbManager.getAccountStore()));
-    for (long mode : new long[]{2, 0}) {
+    for (long mode : new long[]{3, 0}) {
       dbManager.getDynamicPropertiesStore().saveAllowSlhDsa(mode);
       Assert.assertThrows(ValidateSignatureException.class, () -> block.validateSignature(
           dbManager.getDynamicPropertiesStore(), dbManager.getAccountStore()));
