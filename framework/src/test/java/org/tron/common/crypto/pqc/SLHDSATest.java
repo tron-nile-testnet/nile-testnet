@@ -29,9 +29,11 @@ public class SLHDSATest {
     PQSignature restored = PQSchemeRegistry.fromKeypair(fast, sk, pk);
     byte[] message = new byte[32];
     byte[] signature = restored.sign(message);
-    assertArrayEquals(signature, key.sign(message));
+    byte[] second = key.sign(message);
+    assertFalse(Arrays.equals(signature, second));
     assertEquals(17088, signature.length);
     assertTrue(PQSchemeRegistry.verify(fast, pk, message, signature));
+    assertTrue(restored.verify(message, second));
     message[0] ^= 1;
     assertFalse(key.verify(message, signature));
     assertThrows(IllegalArgumentException.class, () -> key.verify(message, new byte[7856]));
@@ -55,9 +57,11 @@ public class SLHDSATest {
 
     byte[] message = new byte[0];
     byte[] signature = PQSchemeRegistry.sign(SCHEME, sk, message);
-    assertArrayEquals(signature, key.sign(message));
+    byte[] second = key.sign(message);
+    assertFalse(Arrays.equals(signature, second));
     assertEquals(7856, signature.length);
     assertTrue(key.verify(message, signature));
+    assertTrue(PQSchemeRegistry.verify(SCHEME, pk, message, second));
     assertFalse(PQSchemeRegistry.verify(SCHEME, pk, new byte[1], signature));
     signature[signature.length - 1] ^= 1;
     assertFalse(key.verify(message, signature));

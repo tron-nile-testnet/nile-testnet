@@ -5,6 +5,7 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 import org.bouncycastle.crypto.AsymmetricCipherKeyPair;
 import org.bouncycastle.crypto.generators.SLHDSAKeyPairGenerator;
+import org.bouncycastle.crypto.params.ParametersWithRandom;
 import org.bouncycastle.crypto.params.SLHDSAKeyGenerationParameters;
 import org.bouncycastle.crypto.params.SLHDSAParameters;
 import org.bouncycastle.crypto.params.SLHDSAPrivateKeyParameters;
@@ -175,8 +176,8 @@ public final class SLHDSA implements PQSignature {
       }
       SLHDSAPrivateKeyParameters sk = new SLHDSAPrivateKeyParameters(parameters, privateKey);
       SLHDSASigner signer = new SLHDSASigner();
-      // A bare private key selects FIPS 205 deterministic signing (opt_rand = PK.seed).
-      signer.init(true, sk);
+      // Use FIPS 205 hedged signing for both parameter sets.
+      signer.init(true, new ParametersWithRandom(sk, RANDOM));
       return signer.generateSignature(message);
     }
 
