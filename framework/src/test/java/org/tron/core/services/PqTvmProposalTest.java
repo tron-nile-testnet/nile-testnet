@@ -133,36 +133,61 @@ public class PqTvmProposalTest extends BaseTest {
   }
 
   @Test
-  public void activationMigratesLegacyOneOnceAndRollsBackWithVotes() throws Exception {
+  public void legacyModesSurviveActivationRollbackAndReplay() throws Exception {
     apply(ALLOW_FN_DSA_512, 1);
     vote(0); // Still 21 of 27.
     assertModes(1, 0);
     try (ISession upgrade = dbManager.getRevokingStore().buildSession()) {
       vote(21);
-      assertModes(3, 0);
-      apply(ALLOW_FN_DSA_512, 1);
-      apply(ALLOW_ML_DSA_44, 2);
-      fork.init(chainBaseManager);
-      vote(22);
-      assertModes(1, 2);
+      assertModes(1, 0);
+      apply(ALLOW_FN_DSA_512, 2);
+      apply(ALLOW_ML_DSA_44, 3);
+      assertModes(2, 3);
     }
     assertFalse(fork.pass(VERSION_4_8_3_PQ2));
     assertModes(1, 0);
+    assertThrows(ContractValidateException.class, () -> validate(ALLOW_FN_DSA_512, 2));
     vote(21);
-    assertModes(3, 0);
+    assertModes(1, 0);
+    apply(ALLOW_FN_DSA_512, 2);
+    apply(ALLOW_ML_DSA_44, 3);
+    assertModes(2, 3);
   }
 
   @Test
-  public void onlyFnDsaInheritsLegacyTvmPermission() throws Exception {
+  public void legacyModesSurviveUpgradeWithPersistedVotes() throws Exception {
     apply(ALLOW_FN_DSA_512, 1);
     apply(ALLOW_ML_DSA_44, 1);
     assertModes(1, 1);
-    vote(21);
-    assertModes(3, 1);
-    apply(ALLOW_FN_DSA_512, 1);
-    vote(22);
+
+    // An older node recorded enough votes without observing the PQ2 transition.
+    byte[] stats = store.statsByVersion(VERSION_4_8_3_PQ2.getValue());
+    stats[21] = 1;
+    store.statsByVersion(VERSION_4_8_3_PQ2.getValue(), stats);
     fork.init(chainBaseManager);
-    vote(23);
+    assertTrue(fork.pass(VERSION_4_8_3_PQ2));
+    assertModes(1, 1);
+    fork.reset();
+    vote(22);
+    assertModes(1, 1);
+  }
+
+  @Test
+  public void legacyProposalCanTakeEffectAfterMaintenanceAndActivation() throws Exception {
+    apply(ALLOW_ML_DSA_44, 1);
+    assertModes(0, 1);
+    validate(ALLOW_FN_DSA_512, 1);
+    Proposal proposal = Proposal.newBuilder()
+        .putParameters(ALLOW_FN_DSA_512.getCode(), 1).build();
+    fork.reset();
+    assertFalse(fork.pass(VERSION_4_8_3_PQ2));
+    assertModes(0, 1);
+    for (int i = 0; i < 22; i++) {
+      vote(i);
+    }
+    assertTrue(fork.pass(VERSION_4_8_3_PQ2));
+    assertModes(0, 1);
+    assertTrue(ProposalService.process(dbManager, new ProposalCapsule(proposal)));
     assertModes(1, 1);
   }
 
@@ -174,15 +199,14 @@ public class PqTvmProposalTest extends BaseTest {
     assertEquals(fn, params.get("getAllowFnDsa512").longValue());
     assertEquals(ml, params.get("getAllowMlDsa44").longValue());
 
-    boolean fnNative = fn == 1 || fn == 3;
-    boolean mlNative = ml == 1 || ml == 3;
+    boolean fnNative = fn == 1 || fn == 2;
+    boolean mlNative = ml == 1 || ml == 2;
     assertEquals(fnNative, store.isPqSchemeAllowed(PQScheme.FN_DSA_512));
     assertEquals(mlNative, store.isPqSchemeAllowed(PQScheme.ML_DSA_44));
     assertEquals(fnNative || mlNative, store.isAnyPqSchemeAllowed());
 
-    boolean legacy = !fork.pass(VERSION_4_8_3_PQ2);
-    boolean fnTvm = legacy ? fn == 1 : fn == 2 || fn == 3;
-    boolean mlTvm = ml == 2 || ml == 3;
+    boolean fnTvm = fn == 1 || fn == 3;
+    boolean mlTvm = ml == 1 || ml == 3;
     ConfigLoader.load(StoreFactory.getInstance(), false);
     assertPrecompile(0x02000016, fnTvm);
     assertPrecompile(0x02000017, fnTvm);

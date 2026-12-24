@@ -20,9 +20,7 @@ import org.junit.runners.Parameterized;
 import org.tron.common.VMConfigRule;
 import org.tron.common.crypto.ECKey;
 import org.tron.common.utils.ByteArray;
-import org.tron.common.utils.ForkController;
 import org.tron.core.ChainBaseManager;
-import org.tron.core.config.Parameter.ForkBlockVersionEnum;
 import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.core.store.StoreFactory;
 import org.tron.core.vm.PrecompiledContracts;
@@ -92,15 +90,12 @@ public class ConfigLoaderTest {
 
   private StoreFactory stores(long value) {
     DynamicPropertiesStore properties = mock(DynamicPropertiesStore.class);
-    when(properties.getAllowFnDsa512()).thenReturn(value == 1 ? 2L : 1L);
-    when(properties.getAllowMlDsa44()).thenReturn(value == 1 ? 1L : 2L);
+    when(properties.getAllowFnDsa512()).thenReturn(value == 1 ? 3L : 2L);
+    when(properties.getAllowMlDsa44()).thenReturn(value == 1 ? 2L : 3L);
     when(properties.getAllowStrictEcdsaValidation()).thenReturn(value);
     when(properties.allowStrictEcdsaValidation()).thenCallRealMethod();
     ChainBaseManager manager = mock(ChainBaseManager.class);
     when(manager.getDynamicPropertiesStore()).thenReturn(properties);
-    ForkController fork = mock(ForkController.class);
-    when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)).thenReturn(true);
-    when(manager.getForkController()).thenReturn(fork);
     StoreFactory factory = mock(StoreFactory.class);
     when(factory.getChainBaseManager()).thenReturn(manager);
     return factory;

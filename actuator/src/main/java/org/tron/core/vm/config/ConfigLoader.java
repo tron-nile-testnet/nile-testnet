@@ -1,8 +1,7 @@
 package org.tron.core.vm.config;
 
 import static org.tron.core.capsule.ReceiptCapsule.checkForEnergyLimit;
-import static org.tron.core.config.Parameter.ForkBlockVersionEnum.VERSION_4_8_3_PQ2;
-import static org.tron.core.store.DynamicPropertiesStore.PQ_TVM;
+import static org.tron.core.store.DynamicPropertiesStore.allowPqTvm;
 
 import lombok.extern.slf4j.Slf4j;
 import org.tron.common.parameter.CommonParameter;
@@ -52,12 +51,8 @@ public class ConfigLoader {
         snapshot.allowTvmSelfdestructRestriction = ds.getAllowTvmSelfdestructRestriction() == 1;
         snapshot.allowTvmOsaka = ds.getAllowTvmOsaka() == 1;
         snapshot.allowHardenResourceCalculation = ds.getAllowHardenResourceCalculation() == 1;
-        // Nile enabled FN-DSA before PQ2, when 1 also enabled TVM.
-        long fnMode = ds.getAllowFnDsa512();
-        snapshot.allowTvmFnDsa512 = fnMode == 1L
-            ? !storeFactory.getChainBaseManager().getForkController().pass(VERSION_4_8_3_PQ2)
-            : (fnMode & PQ_TVM) != 0;
-        snapshot.allowTvmMlDsa44 = (ds.getAllowMlDsa44() & PQ_TVM) != 0;
+        snapshot.allowTvmFnDsa512 = allowPqTvm(ds.getAllowFnDsa512());
+        snapshot.allowTvmMlDsa44 = allowPqTvm(ds.getAllowMlDsa44());
         snapshot.allowStrictEcdsaValidation = ds.getAllowStrictEcdsaValidation() == 1;
         snapshot.allowOptimizeTvmStorageKey = ds.allowOptimizeTvmStorageKey();
         snapshot.allowTvmVotePowerOptimization = ds.getAllowTvmVotePowerOptimization() == 1;

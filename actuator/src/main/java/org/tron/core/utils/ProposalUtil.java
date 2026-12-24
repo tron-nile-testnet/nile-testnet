@@ -961,7 +961,8 @@ public class ProposalUtil {
           throw new ContractValidateException("Bad chain parameter id [" + proposalType + "]");
         }
         boolean pq2 = forkController.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2);
-        if (value < 0 || value > (pq2 ? DynamicPropertiesStore.PQ_BOTH : 1L)) {
+        long maxMode = pq2 ? DynamicPropertiesStore.PQ_TVM_ONLY : DynamicPropertiesStore.PQ_BOTH;
+        if (value < DynamicPropertiesStore.PQ_DISABLED || value > maxMode) {
           throw new ContractValidateException("This value[" + proposalType
               + "] is only allowed to be " + (pq2 ? "0, 1, 2 or 3" : "0 or 1"));
         }
@@ -1160,8 +1161,8 @@ public class ProposalUtil {
     ALLOW_OPTIMIZE_TVM_STORAGE_KEY(102), // 0, 1
     ALLOW_TVM_VOTE_POWER_OPTIMIZATION(103), // 0, 1
     ALLOW_TVM_RESOURCE_OPTIMIZATION(104), // 0, 1
-    ALLOW_FN_DSA_512(1000), // 0 = off, 1 = native only, 2 = TVM only, 3 = both (PQ2)
-    ALLOW_ML_DSA_44(1001); // 0 = off, 1 = native only, 2 = TVM only, 3 = both (PQ2)
+    ALLOW_FN_DSA_512(1000), // 0 = off, 1 = both, PQ2 adds 2 = native only, 3 = TVM only
+    ALLOW_ML_DSA_44(1001); // 0 = off, 1 = both, PQ2 adds 2 = native only, 3 = TVM only
     private long code;
 
     ProposalType(long code) {
