@@ -18,24 +18,31 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 import javax.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.bouncycastle.util.encoders.Hex;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.springframework.context.ApplicationContext;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
+import org.tron.common.backup.BackupManager;
 import org.tron.common.crypto.ECKey;
 import org.tron.common.crypto.ECKey.ECDSASignature;
 import org.tron.common.crypto.SignInterface;
 import org.tron.common.crypto.SignUtils;
 import org.tron.common.crypto.pqc.FNDSA512;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
+import org.tron.common.crypto.pqc.PQSignature;
+import org.tron.common.crypto.pqc.PqKeypair;
+import org.tron.common.crypto.pqc.SLHDSA;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.common.utils.ByteArray;
+import org.tron.common.utils.LocalWitnesses;
 import org.tron.common.utils.ReflectUtils;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.core.ChainBaseManager;
@@ -46,6 +53,7 @@ import org.tron.core.db.Manager;
 import org.tron.core.net.P2pEventHandlerImpl;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.TronNetService;
+import org.tron.core.net.message.TronMessageFactory;
 import org.tron.core.net.message.adv.BlockMessage;
 import org.tron.core.net.message.handshake.HelloMessage;
 import org.tron.core.net.peer.Item;
@@ -60,7 +68,6 @@ import org.tron.p2p.discover.Node;
 import org.tron.p2p.utils.NetUtil;
 import org.tron.protos.Protocol;
 import org.tron.protos.Protocol.PQAuthSig;
-import org.tron.protos.Protocol.PQScheme;
 
 @Slf4j(topic = "net")
 public class RelayServiceTest extends BaseTest {
@@ -483,9 +490,84 @@ public class RelayServiceTest extends BaseTest {
 
   @Test
   public void testPqHelloMessage() throws Exception {
-    FNDSA512 pqKeypair = new FNDSA512();
-    byte[] pqAddress = PQSchemeRegistry.computeAddress(
-        PQScheme.FN_DSA_512, pqKeypair.getPublicKey());
+    checkPqHello(new FNDSA512(), new FNDSA512(),
+        chainBaseManager.getDynamicPropertiesStore().getAllowFnDsa512(),
+        chainBaseManager.getDynamicPropertiesStore()::saveAllowFnDsa512, true);
+  }
+
+  @Test
+  public void testSlhDsaHelloMessage() throws Exception {
+    byte[] seed = new byte[SLHDSA.SEED_LENGTH];
+    PQSignature fast = PQSchemeRegistry.fromSeed(Protocol.PQScheme.SLH_DSA_SHA2_128F, seed);
+    seed[0] = 1;
+    PQSignature other = PQSchemeRegistry.fromSeed(Protocol.PQScheme.SLH_DSA_SHA2_128F, seed);
+    checkPqHello(fast, other,
+        chainBaseManager.getDynamicPropertiesStore().getAllowSlhDsa(),
+        chainBaseManager.getDynamicPropertiesStore()::saveAllowSlhDsa, true);
+    PQSignature small = new SLHDSA();
+    checkPqHello(small, small,
+        chainBaseManager.getDynamicPropertiesStore().getAllowSlhDsa(),
+        chainBaseManager.getDynamicPropertiesStore()::saveAllowSlhDsa, false);
+  }
+
+  @Test
+  public void testSlhDsaRelayIndependentOfProposal() throws Exception {
+    PQSignature key = PQSchemeRegistry.fromSeed(Protocol.PQScheme.SLH_DSA_SHA2_128F,
+        new byte[SLHDSA.SEED_LENGTH]);
+    LocalWitnesses witnesses = new LocalWitnesses();
+    witnesses.setPqKeypairs(Collections.singletonList(new PqKeypair(key.getScheme(),
+        ByteArray.toHexString(key.getPrivateKey()), ByteArray.toHexString(key.getPublicKey()))));
+    witnesses.initPqWitnessAccountAddress(null);
+    ByteString address = ByteString.copyFrom(key.getAddress());
+    WitnessScheduleStore schedule = mock(WitnessScheduleStore.class);
+    Mockito.when(schedule.getActiveWitnesses()).thenReturn(Collections.singletonList(address));
+    BackupManager backup = mock(BackupManager.class);
+    Mockito.when(backup.getStatus()).thenReturn(BackupManager.BackupStatusEnum.MASTER);
+    CommonParameter parameter = mock(CommonParameter.class);
+    Mockito.when(parameter.isWitness()).thenReturn(true);
+    Mockito.when(parameter.isFastForward()).thenReturn(true);
+    InetSocketAddress peer = new InetSocketAddress("127.0.0.1", 10001);
+    Channel channel = mock(Channel.class);
+    Mockito.when(channel.getInetAddress()).thenReturn(peer.getAddress());
+    Node node = new Node(NetUtil.getNodeId(), peer.getHostString(), null, peer.getPort());
+    DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
+    long previous = store.getAllowSlhDsa();
+    P2pConfig previousConfig = TronNetService.getP2pConfig();
+    try (MockedStatic<Args> args = Mockito.mockStatic(Args.class, Mockito.CALLS_REAL_METHODS)) {
+      args.when(Args::getLocalWitnesses).thenReturn(witnesses);
+      store.saveAllowSlhDsa(0);
+      RelayService relay = new RelayService();
+      try {
+        ReflectUtils.setFieldValue(relay, "parameter", parameter);
+        ReflectUtils.setFieldValue(relay, "fastForwardNodes", Collections.singletonList(peer));
+        ReflectUtils.setFieldValue(relay, "manager", dbManager);
+        ReflectUtils.setFieldValue(relay, "witnessScheduleStore", schedule);
+        ReflectUtils.setFieldValue(relay, "backupManager", backup);
+        ReflectUtils.setFieldValue(relay, "tronNetDelegate", mock(TronNetDelegate.class));
+        ReflectUtils.setFieldValue(tronNetService, "p2pConfig", new P2pConfig());
+        long timestamp = System.currentTimeMillis();
+        for (long mode = 0; mode <= 3; mode++) {
+          store.saveAllowSlhDsa(mode);
+          HelloMessage hello = new HelloMessage(node, timestamp + mode, chainBaseManager);
+          relay.fillHelloMessage(hello, channel);
+          HelloMessage received = (HelloMessage) TronMessageFactory.create(hello.getSendBytes());
+          Assert.assertEquals(address, received.getHelloMessage().getAddress());
+          Assert.assertEquals(key.getScheme(),
+              received.getHelloMessage().getPqAuthSig().getScheme());
+          Assert.assertTrue("mode " + mode, relay.checkHelloMessage(received, channel));
+        }
+      } finally {
+        ReflectUtils.setFieldValue(tronNetService, "p2pConfig", previousConfig);
+        relay.close();
+      }
+    } finally {
+      store.saveAllowSlhDsa(previous);
+    }
+  }
+
+  private void checkPqHello(PQSignature pqKeypair, PQSignature strayKeypair,
+      long previousAllow, LongConsumer setAllow, boolean relayAllowed) throws Exception {
+    byte[] pqAddress = pqKeypair.getAddress();
     ByteString pqAddressBs = ByteString.copyFrom(pqAddress);
 
     // Snapshot prior active-witness list (if any) so other tests are not perturbed.
@@ -503,9 +585,7 @@ public class RelayServiceTest extends BaseTest {
     }
     chainBaseManager.getWitnessScheduleStore().saveActiveWitnesses(active);
 
-    // Activate FN-DSA-512 on chain so verifyPqAuthSig accepts the scheme.
-    long previousAllowFnDsa = chainBaseManager.getDynamicPropertiesStore().getAllowFnDsa512();
-    chainBaseManager.getDynamicPropertiesStore().saveAllowFnDsa512(1L);
+    setAllow.accept(1L);
 
     Args.getInstance().fastForward = true;
 
@@ -515,9 +595,9 @@ public class RelayServiceTest extends BaseTest {
     HelloMessage helloMessage = new HelloMessage(node, System.currentTimeMillis(),
         ChainBaseManager.getChainBaseManager());
     byte[] digest = Sha256Hash.of(ByteArray.fromLong(helloMessage.getTimestamp())).getBytes();
-    byte[] pqSig = FNDSA512.sign(pqKeypair.getPrivateKey(), digest);
+    byte[] pqSig = pqKeypair.sign(digest);
     PQAuthSig pqAuthSig = PQAuthSig.newBuilder()
-        .setScheme(PQScheme.FN_DSA_512)
+        .setScheme(pqKeypair.getScheme())
         .setPublicKey(ByteString.copyFrom(pqKeypair.getPublicKey()))
         .setSignature(ByteString.copyFrom(pqSig))
         .build();
@@ -544,8 +624,12 @@ public class RelayServiceTest extends BaseTest {
     managerField.set(service, dbManager);
 
     try {
-      // Happy path: valid PQ-only signature.
-      Assert.assertTrue(service.checkHelloMessage(helloMessage, channel));
+      if (!relayAllowed) {
+        Assert.assertFalse(helloMessage.valid());
+        Assert.assertFalse(service.checkHelloMessage(helloMessage, channel));
+        return;
+      }
+      HelloMessage received = (HelloMessage) TronMessageFactory.create(helloMessage.getSendBytes());
 
       // Both legacy signature and pq_auth_sig set → mutex rejects.
       helloMessage.setHelloMessage(base.toBuilder()
@@ -565,24 +649,23 @@ public class RelayServiceTest extends BaseTest {
       Assert.assertFalse(service.checkHelloMessage(helloMessage, channel));
 
       // Derived PQ address does not match the claimed witness address → reject.
-      FNDSA512 strayKeypair = new FNDSA512();
       byte[] strayDigest = Sha256Hash.of(
           ByteArray.fromLong(helloMessage.getTimestamp())).getBytes();
-      byte[] straySig = FNDSA512.sign(strayKeypair.getPrivateKey(), strayDigest);
+      byte[] straySig = strayKeypair.sign(strayDigest);
       helloMessage.setHelloMessage(base.toBuilder()
           .setPqAuthSig(PQAuthSig.newBuilder()
-              .setScheme(PQScheme.FN_DSA_512)
+              .setScheme(pqKeypair.getScheme())
               .setPublicKey(ByteString.copyFrom(strayKeypair.getPublicKey()))
               .setSignature(ByteString.copyFrom(straySig)))
           .build());
       Assert.assertFalse(service.checkHelloMessage(helloMessage, channel));
 
-      // Scheme not activated on chain → reject.
-      helloMessage.setHelloMessage(base);
-      chainBaseManager.getDynamicPropertiesStore().saveAllowFnDsa512(0L);
-      Assert.assertFalse(service.checkHelloMessage(helloMessage, channel));
+      // A supported witness key can authenticate the relay before proposal activation.
+      setAllow.accept(0L);
+      Assert.assertTrue(service.checkHelloMessage(received, channel));
+      Assert.assertFalse(service.checkHelloMessage(received, channel));
     } finally {
-      chainBaseManager.getDynamicPropertiesStore().saveAllowFnDsa512(previousAllowFnDsa);
+      setAllow.accept(previousAllow);
       if (previousActive != null) {
         chainBaseManager.getWitnessScheduleStore().saveActiveWitnesses(previousActive);
       }

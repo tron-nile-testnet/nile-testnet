@@ -983,6 +983,21 @@ public class ProposalUtil {
         }
         break;
       }
+      case ALLOW_SLH_DSA: {
+        if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
+          throw new ContractValidateException("Bad chain parameter id [ALLOW_SLH_DSA]");
+        }
+        if (value < DynamicPropertiesStore.PQ_DISABLED
+            || value > DynamicPropertiesStore.PQ_TVM_ONLY) {
+          throw new ContractValidateException(
+              "This value[ALLOW_SLH_DSA] is only allowed to be 0, 1, 2 or 3");
+        }
+        if (dynamicPropertiesStore.getAllowSlhDsa() == value) {
+          throw new ContractValidateException(
+              "[ALLOW_SLH_DSA] has been set to " + value + ", no need to propose again");
+        }
+        break;
+      }
       case ALLOW_OPTIMIZE_TVM_STORAGE: {
         if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_2_3_PQ1)) {
           throw new ContractValidateException(
@@ -1170,7 +1185,8 @@ public class ProposalUtil {
     ALLOW_TVM_VOTE_POWER_OPTIMIZATION(103), // 0, 1
     ALLOW_TVM_RESOURCE_OPTIMIZATION(104), // 0, 1
     ALLOW_FN_DSA_512(1000), // 0, 1
-    ALLOW_ML_DSA_44(1001); // 0, 1
+    ALLOW_ML_DSA_44(1001), // 0, 1
+    ALLOW_SLH_DSA(1002); // PQ2: 0 = off, 1 = both, 2 = native only, 3 = TVM only
     private long code;
 
     ProposalType(long code) {

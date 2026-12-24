@@ -269,6 +269,13 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   private static final byte[] ALLOW_ML_DSA_44 = "ALLOW_ML_DSA_44".getBytes();
 
+  private static final byte[] ALLOW_SLH_DSA = "ALLOW_SLH_DSA".getBytes();
+
+  public static final long PQ_DISABLED = 0L;
+  public static final long PQ_BOTH = 1L;
+  public static final long PQ_NATIVE_ONLY = 2L;
+  public static final long PQ_TVM_ONLY = 3L;
+
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
       "ALLOW_OPTIMIZE_TVM_STORAGE_KEY".getBytes();
@@ -3131,6 +3138,14 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
         .orElse(0L);
   }
 
+  public static boolean allowPqNative(long mode) {
+    return mode == PQ_BOTH || mode == PQ_NATIVE_ONLY;
+  }
+
+  public static boolean allowPqTvm(long mode) {
+    return mode == PQ_BOTH || mode == PQ_TVM_ONLY;
+  }
+
   public long getAllowFnDsa512() {
     return Optional.ofNullable(getUnchecked(ALLOW_FN_DSA_512))
         .map(BytesCapsule::getData)
@@ -3161,22 +3176,27 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
     return getAllowMlDsa44() == 1L;
   }
 
-  /**
-   * Returns true iff at least one post-quantum signature scheme is currently
-   * activated. Driven by {@link PQSchemeRegistry#registeredSchemes()} so that
-   * adding a new scheme to the registry (and its corresponding case in
-   * {@link #isPqSchemeAllowed}) automatically propagates here — no manual edit
-   * needed.
-   */
-  public boolean isAnyPqSchemeAllowed() {
-    return PQSchemeRegistry.registeredSchemes().stream()
-        .anyMatch(this::isPqSchemeAllowed);
+  public long getAllowSlhDsa() {
+    return Optional.ofNullable(getUnchecked(ALLOW_SLH_DSA))
+        .map(BytesCapsule::getData)
+        .map(ByteArray::toLong)
+        .orElse(0L);
   }
 
-  /**
-   * Per-scheme governance check. Each registered scheme has its own flag so
-   * activation is independent.
-   */
+  public void saveAllowSlhDsa(long value) {
+    this.put(ALLOW_SLH_DSA, new BytesCapsule(ByteArray.fromLong(value)));
+  }
+
+  public boolean allowSlhDsa() {
+    return allowPqNative(getAllowSlhDsa());
+  }
+
+  /** Returns whether transactions may carry a post-quantum signature. */
+  public boolean isAnyPqSchemeAllowed() {
+    return PQSchemeRegistry.TRANSACTION_SCHEMES.stream().anyMatch(this::isPqSchemeAllowed);
+  }
+
+  /** Native signatures only. Callers also enforce the signing role. */
   public boolean isPqSchemeAllowed(PQScheme scheme) {
     if (scheme == null) {
       return false;
@@ -3184,6 +3204,8 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
     switch (scheme) {
       case FN_DSA_512: return allowFnDsa512();
       case ML_DSA_44: return allowMlDsa44();
+      case SLH_DSA_SHA2_128F:
+      case SLH_DSA_SHA2_128S: return allowSlhDsa();
       default:
         return false;
     }
