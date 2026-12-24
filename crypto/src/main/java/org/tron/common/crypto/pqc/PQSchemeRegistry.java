@@ -2,6 +2,7 @@ package org.tron.common.crypto.pqc;
 
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import lombok.AllArgsConstructor;
@@ -97,6 +98,9 @@ public final class PQSchemeRegistry {
     final FingerprintHash hash;
     final SignatureOps ops;
   }
+
+  public static final Set<PQScheme> BLOCK_SCHEMES = Collections.unmodifiableSet(
+      EnumSet.of(PQScheme.FN_DSA_512, PQScheme.ML_DSA_44, PQScheme.ML_DSA_65));
 
   private static final Map<PQScheme, SchemeInfo> SCHEMES;
 

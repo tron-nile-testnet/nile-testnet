@@ -987,7 +987,8 @@ public class ProposalUtil {
         if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
           throw new ContractValidateException("Bad chain parameter id [ALLOW_ML_DSA_65]");
         }
-        if (value < 0 || value > DynamicPropertiesStore.PQ_BOTH) {
+        if (value < DynamicPropertiesStore.PQ_DISABLED
+            || value > DynamicPropertiesStore.PQ_TVM_ONLY) {
           throw new ContractValidateException(
               "This value[ALLOW_ML_DSA_65] is only allowed to be 0, 1, 2 or 3");
         }
@@ -1185,7 +1186,7 @@ public class ProposalUtil {
     ALLOW_TVM_RESOURCE_OPTIMIZATION(104), // 0, 1
     ALLOW_FN_DSA_512(1000), // 0, 1
     ALLOW_ML_DSA_44(1001), // 0, 1
-    ALLOW_ML_DSA_65(1004); // 0 = off, 1 = native only, 2 = TVM only, 3 = both (PQ2)
+    ALLOW_ML_DSA_65(1004); // PQ2: 0 = off, 1 = both, 2 = native only, 3 = TVM only
     private long code;
 
     ProposalType(long code) {

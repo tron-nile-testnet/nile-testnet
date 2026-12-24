@@ -385,7 +385,7 @@ public class BlockCapsulePQTest extends BaseTest {
   }
 
   @Test
-  public void mlDsa65BlockRequiresNativeBit() throws Exception {
+  public void mlDsa65BlockRequiresNativeVerification() throws Exception {
     MLDSA65 key = new MLDSA65();
     dbManager.getDynamicPropertiesStore().saveAllowMultiSign(1L);
     dbManager.getDynamicPropertiesStore().saveAllowMlDsa44(1L);
@@ -395,7 +395,9 @@ public class BlockCapsulePQTest extends BaseTest {
         ByteString.copyFrom(witnessAddress));
     long slot = dbManager.getChainBaseManager().getHeadBlockTimeStamp() + 3000;
     Assert.assertNull(dbManager.generateBlock(miner, slot, Long.MAX_VALUE));
-    dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(1L);
+    dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(3L);
+    Assert.assertNull(dbManager.generateBlock(miner, slot, Long.MAX_VALUE));
+    dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(2L);
     BlockCapsule produced = dbManager.generateBlock(miner, slot, Long.MAX_VALUE);
     Assert.assertNotNull(produced);
     // Parse the produced block again, as a receiving node would do.
@@ -408,10 +410,10 @@ public class BlockCapsulePQTest extends BaseTest {
         block.getInstance().getBlockHeader().getSerializedSize()
             - block.getInstance().getBlockHeader().toBuilder().clearPqAuthSig()
                 .build().getSerializedSize());
-    dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(3L);
+    dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(1L);
     Assert.assertTrue(block.validateSignature(
         dbManager.getDynamicPropertiesStore(), dbManager.getAccountStore()));
-    for (long mode : new long[]{2, 0}) {
+    for (long mode : new long[]{3, 0}) {
       dbManager.getDynamicPropertiesStore().saveAllowMlDsa65(mode);
       Assert.assertThrows(ValidateSignatureException.class, () -> block.validateSignature(
           dbManager.getDynamicPropertiesStore(), dbManager.getAccountStore()));

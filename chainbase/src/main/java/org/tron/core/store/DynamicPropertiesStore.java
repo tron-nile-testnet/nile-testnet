@@ -271,9 +271,10 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   private static final byte[] ALLOW_ML_DSA_65 = "ALLOW_ML_DSA_65".getBytes();
 
-  private static final long PQ_NATIVE = 1L;
-  public static final long PQ_TVM = 2L;
-  public static final long PQ_BOTH = PQ_NATIVE | PQ_TVM;
+  public static final long PQ_DISABLED = 0L;
+  public static final long PQ_BOTH = 1L;
+  public static final long PQ_NATIVE_ONLY = 2L;
+  public static final long PQ_TVM_ONLY = 3L;
 
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
@@ -3137,6 +3138,14 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
         .orElse(0L);
   }
 
+  public static boolean allowPqNative(long mode) {
+    return mode == PQ_BOTH || mode == PQ_NATIVE_ONLY;
+  }
+
+  public static boolean allowPqTvm(long mode) {
+    return mode == PQ_BOTH || mode == PQ_TVM_ONLY;
+  }
+
   public long getAllowFnDsa512() {
     return Optional.ofNullable(getUnchecked(ALLOW_FN_DSA_512))
         .map(BytesCapsule::getData)
@@ -3179,7 +3188,7 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
   }
 
   public boolean allowMlDsa65() {
-    return (getAllowMlDsa65() & PQ_NATIVE) != 0;
+    return allowPqNative(getAllowMlDsa65());
   }
 
   /**

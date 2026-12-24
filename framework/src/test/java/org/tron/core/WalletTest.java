@@ -1669,7 +1669,7 @@ public class WalletTest extends BaseTest {
   }
 
   @Test
-  public void testMlDsa65ChainParameterReturnsBitmask() {
+  public void testMlDsa65ChainParameterReturnsMode() {
     DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
     long previous = store.getAllowMlDsa65();
     try {

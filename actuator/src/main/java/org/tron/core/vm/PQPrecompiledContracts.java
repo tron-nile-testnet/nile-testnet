@@ -731,7 +731,7 @@ public class PQPrecompiledContracts {
     @Override
     public long getEnergyForData(byte[] data) {
       // Keep the old fallback cost while the new TVM verifier is disabled.
-      boolean ml65 = VMConfig.allowMlDsa65();
+      boolean ml65 = VMConfig.allowTvmMlDsa65();
       int worstCost = ml65 ? MLDSA65_ENERGY_PER_SIGN : WORST_ENERGY_PER_SIGN;
       try {
         DataWord[] words = DataWord.parseArray(data);
@@ -853,7 +853,7 @@ public class PQPrecompiledContracts {
           if (scheme == PQScheme.ML_DSA_44 && !VMConfig.allowMlDsa44()) {
             return Pair.of(true, DATA_FALSE);
           }
-          if (scheme == PQScheme.ML_DSA_65 && !VMConfig.allowMlDsa65()) {
+          if (scheme == PQScheme.ML_DSA_65 && !VMConfig.allowTvmMlDsa65()) {
             // Before PQ2 tag 5 was unknown, so the subcall failed without a refund.
             return ForkController.instance().pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)
                 ? Pair.of(true, DATA_FALSE) : Pair.of(false, EMPTY_BYTE_ARRAY);

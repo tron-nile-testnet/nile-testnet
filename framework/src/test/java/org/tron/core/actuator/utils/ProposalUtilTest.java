@@ -1176,7 +1176,7 @@ public class ProposalUtilTest extends BaseTest {
   }
 
   @Test
-  public void mlDsa65ProposalRequiresPq2AndControlsBothModes() throws Exception {
+  public void mlDsa65ProposalRequiresPq2AndSupportsFourModes() throws Exception {
     ForkController fork = Mockito.mock(ForkController.class);
     long code = ProposalType.ALLOW_ML_DSA_65.getCode();
     for (long value : new long[]{1, 2, 3}) {
@@ -1193,13 +1193,13 @@ public class ProposalUtilTest extends BaseTest {
     ConfigLoader.disable = false;
     try {
       assertMlDsa65State(false, false);
-      for (long value : new long[]{1, 3, 2, 0}) {
+      for (long value : new long[]{1, 2, 3, 0}) {
         ProposalUtil.validator(dynamicPropertiesStore, fork, code, value);
         ProposalCapsule proposal = new ProposalCapsule(Protocol.Proposal.newBuilder()
             .putParameters(code, value).build());
         Assert.assertTrue(ProposalService.process(dbManager, proposal));
         assertEquals(value, dynamicPropertiesStore.getAllowMlDsa65());
-        assertMlDsa65State(value == 1 || value == 3, value == 2 || value == 3);
+        assertMlDsa65State(value == 1 || value == 2, value == 1 || value == 3);
         assertThrows(ContractValidateException.class,
             () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, value));
       }
