@@ -75,26 +75,26 @@ public class VMConfigIsolationTest {
 
   @Test
   public void testPqAndStorageKeyFlagsRemainIsolated() throws InterruptedException {
-    VMConfig.initAllowFnDsa512(1);
-    VMConfig.initAllowMlDsa44(1);
+    VMConfig.initAllowTvmFnDsa512(true);
+    VMConfig.initAllowTvmMlDsa44(true);
     VMConfig.initAllowOptimizeTvmStorageKey(1);
     VMConfig.setLocalSnapshot(new VMConfig.Snapshot());
 
-    assertFalse(VMConfig.allowFnDsa512());
-    assertFalse(VMConfig.allowMlDsa44());
+    assertFalse(VMConfig.allowTvmFnDsa512());
+    assertFalse(VMConfig.allowTvmMlDsa44());
     assertFalse(VMConfig.allowOptimizeTvmStorageKey());
 
     AtomicBoolean otherThreadSawGlobalFlags = new AtomicBoolean(false);
     Thread thread = new Thread(() -> otherThreadSawGlobalFlags.set(
-        VMConfig.allowFnDsa512() && VMConfig.allowMlDsa44()
+        VMConfig.allowTvmFnDsa512() && VMConfig.allowTvmMlDsa44()
             && VMConfig.allowOptimizeTvmStorageKey()));
     thread.start();
     thread.join();
     assertTrue(otherThreadSawGlobalFlags.get());
 
     VMConfig.clearLocalSnapshot();
-    assertTrue(VMConfig.allowFnDsa512());
-    assertTrue(VMConfig.allowMlDsa44());
+    assertTrue(VMConfig.allowTvmFnDsa512());
+    assertTrue(VMConfig.allowTvmMlDsa44());
     assertTrue(VMConfig.allowOptimizeTvmStorageKey());
   }
 
@@ -148,8 +148,8 @@ public class VMConfigIsolationTest {
     snapshot.allowTvmSelfdestructRestriction = VMConfig.allowTvmSelfdestructRestriction();
     snapshot.allowTvmOsaka = VMConfig.allowTvmOsaka();
     snapshot.allowHardenResourceCalculation = VMConfig.allowHardenResourceCalculation();
-    snapshot.allowFnDsa512 = VMConfig.allowFnDsa512();
-    snapshot.allowMlDsa44 = VMConfig.allowMlDsa44();
+    snapshot.allowTvmFnDsa512 = VMConfig.allowTvmFnDsa512();
+    snapshot.allowTvmMlDsa44 = VMConfig.allowTvmMlDsa44();
     snapshot.allowStrictEcdsaValidation = VMConfig.allowStrictEcdsaValidation();
     snapshot.allowOptimizeTvmStorageKey = VMConfig.allowOptimizeTvmStorageKey();
     snapshot.allowTvmVotePowerOptimization = VMConfig.allowTvmVotePowerOptimization();

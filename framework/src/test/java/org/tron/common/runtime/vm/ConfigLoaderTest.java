@@ -77,8 +77,21 @@ public class ConfigLoaderTest {
     assertRecoveryMode(propertyValue == 0);
   }
 
+  @Test
+  public void isolatedPqModesLeaveGlobalFlagsUnchanged() {
+    ConfigLoader.load(stores(1 - propertyValue), false);
+    ConfigLoader.load(stores(propertyValue), true);
+    assertEquals(propertyValue == 1, VMConfig.allowTvmFnDsa512());
+    assertEquals(propertyValue == 0, VMConfig.allowTvmMlDsa44());
+    VMConfig.clearLocalSnapshot();
+    assertEquals(propertyValue == 0, VMConfig.allowTvmFnDsa512());
+    assertEquals(propertyValue == 1, VMConfig.allowTvmMlDsa44());
+  }
+
   private StoreFactory stores(long value) {
     DynamicPropertiesStore properties = mock(DynamicPropertiesStore.class);
+    when(properties.getAllowFnDsa512()).thenReturn(value == 1 ? 3L : 2L);
+    when(properties.getAllowMlDsa44()).thenReturn(value == 1 ? 2L : 3L);
     when(properties.getAllowStrictEcdsaValidation()).thenReturn(value);
     when(properties.allowStrictEcdsaValidation()).thenCallRealMethod();
     ChainBaseManager manager = mock(ChainBaseManager.class);

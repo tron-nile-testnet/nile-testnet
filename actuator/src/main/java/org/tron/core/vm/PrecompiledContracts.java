@@ -351,19 +351,15 @@ public class PrecompiledContracts {
       return p256Verify;
     }
 
-    // 0x0200001a ValidateMultiPQSig is algorithm-agnostic and dispatches per entry,
-    // so it is available whenever ANY registered PQ scheme is active. Per-entry
-    // runtime checks inside the precompile still reject scheme tags whose
-    // proposal hasn't passed.
-    if (VMConfig.allowFnDsa512() || VMConfig.allowMlDsa44()) {
+    // ValidateMultiPQSig checks each entry against its scheme's TVM flag.
+    if (VMConfig.allowTvmFnDsa512() || VMConfig.allowTvmMlDsa44()) {
       if (address.equals(validateMultiPqSigAddr)) {
         return validateMultiPqSig;
       }
     }
 
-    // FN-DSA-512 (Falcon): single verify and batch verify are gated by their
-    // own proposal flag.
-    if (VMConfig.allowFnDsa512()) {
+    // FN-DSA-512 (Falcon) uses the same TVM flag for single and batch verification.
+    if (VMConfig.allowTvmFnDsa512()) {
       if (address.equals(verifyFnDsa512Addr)) {
         return verifyFnDsa512;
       }
@@ -372,9 +368,8 @@ public class PrecompiledContracts {
       }
     }
 
-    // ML-DSA-44 (FIPS 204 / Dilithium-2): single verify and batch verify are
-    // gated by their own proposal flag.
-    if (VMConfig.allowMlDsa44()) {
+    // ML-DSA-44 (FIPS 204 / Dilithium-2) uses the same TVM flag for both operations.
+    if (VMConfig.allowTvmMlDsa44()) {
       if (address.equals(verifyMlDsa44Addr)) {
         return verifyMlDsa44;
       }
