@@ -77,8 +77,18 @@ public class ConfigLoaderTest {
     assertRecoveryMode(propertyValue == 0);
   }
 
+  @Test
+  public void mlDsa65UsesTvmModeInIsolatedAndGlobalSnapshots() {
+    ConfigLoader.load(stores(1 - propertyValue), false);
+    ConfigLoader.load(stores(propertyValue), true);
+    assertEquals(propertyValue == 1, VMConfig.allowTvmMlDsa65());
+    VMConfig.clearLocalSnapshot();
+    assertEquals(propertyValue == 0, VMConfig.allowTvmMlDsa65());
+  }
+
   private StoreFactory stores(long value) {
     DynamicPropertiesStore properties = mock(DynamicPropertiesStore.class);
+    when(properties.getAllowMlDsa65()).thenReturn(value == 1 ? 3L : 2L);
     when(properties.getAllowStrictEcdsaValidation()).thenReturn(value);
     when(properties.allowStrictEcdsaValidation()).thenCallRealMethod();
     ChainBaseManager manager = mock(ChainBaseManager.class);

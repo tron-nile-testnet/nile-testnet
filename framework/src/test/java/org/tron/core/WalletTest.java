@@ -1667,4 +1667,22 @@ public class WalletTest extends BaseTest {
     Assert.assertTrue(rejected.getResult().getMessage().contains("too many signatures"));
     assertEquals(0, rejected.getApprovedListCount());
   }
+
+  @Test
+  public void testMlDsa65ChainParameterReturnsMode() {
+    DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
+    long previous = store.getAllowMlDsa65();
+    try {
+      for (long mode : new long[]{0, 1, 2, 3}) {
+        store.saveAllowMlDsa65(mode);
+        Protocol.ChainParameters params = wallet.getChainParameters();
+        Assert.assertTrue(params.getChainParameterList().stream().anyMatch(
+            p -> "getAllowMlDsa65".equals(p.getKey()) && p.getValue() == mode));
+        Assert.assertFalse(params.getChainParameterList().stream().anyMatch(
+            p -> "getAllowTvmMlDsa65".equals(p.getKey())));
+      }
+    } finally {
+      store.saveAllowMlDsa65(previous);
+    }
+  }
 }

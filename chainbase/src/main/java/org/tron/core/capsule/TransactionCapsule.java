@@ -625,7 +625,7 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
   public boolean validatePubSignature(AccountStore accountStore,
       DynamicPropertiesStore dynamicPropertiesStore)
       throws ValidateSignatureException {
-    if (!isVerified) {
+    if (!hasValidSignatureCache(dynamicPropertiesStore)) {
 
       if (this.transaction.getPqAuthSigCount() > 0 &&
           !dynamicPropertiesStore.isAnyPqSchemeAllowed()) {
@@ -755,7 +755,7 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
    */
   public synchronized boolean validateSignature(AccountStore accountStore,
       DynamicPropertiesStore dynamicPropertiesStore) throws ValidateSignatureException {
-    if (!isVerified) {
+    if (!hasValidSignatureCache(dynamicPropertiesStore)) {
       //Do not support multi contracts in one transaction
       Transaction.Contract contract = this.getInstance().getRawData().getContract(0);
       if (contract.getType() != ContractType.ShieldedTransferContract) {
@@ -772,6 +772,20 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
         }
       }
       isVerified = true;
+    }
+    return true;
+  }
+
+  // A proposal can disable native verification while a verified transaction is pending.
+  private boolean hasValidSignatureCache(DynamicPropertiesStore store)
+      throws ValidateSignatureException {
+    if (!isVerified) {
+      return false;
+    }
+    for (PQAuthSig signature : transaction.getPqAuthSigList()) {
+      if (!store.isPqSchemeAllowed(signature.getScheme())) {
+        throw new ValidateSignatureException(signature.getScheme() + " is not allowed");
+      }
     }
     return true;
   }

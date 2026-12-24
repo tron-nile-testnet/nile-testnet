@@ -18,6 +18,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 import javax.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.bouncycastle.util.encoders.Hex;
@@ -33,7 +34,9 @@ import org.tron.common.crypto.ECKey.ECDSASignature;
 import org.tron.common.crypto.SignInterface;
 import org.tron.common.crypto.SignUtils;
 import org.tron.common.crypto.pqc.FNDSA512;
-import org.tron.common.crypto.pqc.PQSchemeRegistry;
+import org.tron.common.crypto.pqc.MLDSA44;
+import org.tron.common.crypto.pqc.MLDSA65;
+import org.tron.common.crypto.pqc.PQSignature;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.ReflectUtils;
@@ -46,6 +49,7 @@ import org.tron.core.db.Manager;
 import org.tron.core.net.P2pEventHandlerImpl;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.TronNetService;
+import org.tron.core.net.message.TronMessageFactory;
 import org.tron.core.net.message.adv.BlockMessage;
 import org.tron.core.net.message.handshake.HelloMessage;
 import org.tron.core.net.peer.Item;
@@ -60,7 +64,6 @@ import org.tron.p2p.discover.Node;
 import org.tron.p2p.utils.NetUtil;
 import org.tron.protos.Protocol;
 import org.tron.protos.Protocol.PQAuthSig;
-import org.tron.protos.Protocol.PQScheme;
 
 @Slf4j(topic = "net")
 public class RelayServiceTest extends BaseTest {
@@ -483,9 +486,28 @@ public class RelayServiceTest extends BaseTest {
 
   @Test
   public void testPqHelloMessage() throws Exception {
-    FNDSA512 pqKeypair = new FNDSA512();
-    byte[] pqAddress = PQSchemeRegistry.computeAddress(
-        PQScheme.FN_DSA_512, pqKeypair.getPublicKey());
+    checkPqHello(new FNDSA512(), new FNDSA512(),
+        chainBaseManager.getDynamicPropertiesStore().getAllowFnDsa512(),
+        chainBaseManager.getDynamicPropertiesStore()::saveAllowFnDsa512);
+  }
+
+  @Test
+  public void testMlDsa44HelloMessage() throws Exception {
+    checkPqHello(new MLDSA44(), new MLDSA44(),
+        chainBaseManager.getDynamicPropertiesStore().getAllowMlDsa44(),
+        chainBaseManager.getDynamicPropertiesStore()::saveAllowMlDsa44);
+  }
+
+  @Test
+  public void testMlDsa65HelloMessage() throws Exception {
+    checkPqHello(new MLDSA65(), new MLDSA65(),
+        chainBaseManager.getDynamicPropertiesStore().getAllowMlDsa65(),
+        chainBaseManager.getDynamicPropertiesStore()::saveAllowMlDsa65);
+  }
+
+  private void checkPqHello(PQSignature pqKeypair, PQSignature strayKeypair,
+      long previousAllow, LongConsumer setAllow) throws Exception {
+    byte[] pqAddress = pqKeypair.getAddress();
     ByteString pqAddressBs = ByteString.copyFrom(pqAddress);
 
     // Snapshot prior active-witness list (if any) so other tests are not perturbed.
@@ -503,11 +525,8 @@ public class RelayServiceTest extends BaseTest {
     }
     chainBaseManager.getWitnessScheduleStore().saveActiveWitnesses(active);
 
-    // Activate FN-DSA-512 on chain so verifyPqAuthSig accepts the scheme.
-    long previousAllowFnDsa = chainBaseManager.getDynamicPropertiesStore().getAllowFnDsa512();
-    chainBaseManager.getDynamicPropertiesStore().saveAllowFnDsa512(1L);
-
-    Args.getInstance().fastForward = true;
+    boolean previousFastForward = Args.getInstance().fastForward;
+    P2pConfig previousConfig = TronNetService.getP2pConfig();
 
     InetSocketAddress addr = new InetSocketAddress("127.0.0.1", 10001);
     Node node = new Node(NetUtil.getNodeId(), addr.getAddress().getHostAddress(),
@@ -515,9 +534,9 @@ public class RelayServiceTest extends BaseTest {
     HelloMessage helloMessage = new HelloMessage(node, System.currentTimeMillis(),
         ChainBaseManager.getChainBaseManager());
     byte[] digest = Sha256Hash.of(ByteArray.fromLong(helloMessage.getTimestamp())).getBytes();
-    byte[] pqSig = FNDSA512.sign(pqKeypair.getPrivateKey(), digest);
+    byte[] pqSig = pqKeypair.sign(digest);
     PQAuthSig pqAuthSig = PQAuthSig.newBuilder()
-        .setScheme(PQScheme.FN_DSA_512)
+        .setScheme(pqKeypair.getScheme())
         .setPublicKey(ByteString.copyFrom(pqKeypair.getPublicKey()))
         .setSignature(ByteString.copyFrom(pqSig))
         .build();
@@ -535,7 +554,6 @@ public class RelayServiceTest extends BaseTest {
     PeerManager.add((ApplicationContext) ReflectUtils.getFieldObject(p2pEventHandler, "ctx"),
         channel).setAddress(pqAddressBs);
 
-    ReflectUtils.setFieldValue(tronNetService, "p2pConfig", new P2pConfig());
     Field scheduleField = service.getClass().getDeclaredField("witnessScheduleStore");
     scheduleField.setAccessible(true);
     scheduleField.set(service, chainBaseManager.getWitnessScheduleStore());
@@ -544,8 +562,10 @@ public class RelayServiceTest extends BaseTest {
     managerField.set(service, dbManager);
 
     try {
-      // Happy path: valid PQ-only signature.
-      Assert.assertTrue(service.checkHelloMessage(helloMessage, channel));
+      Args.getInstance().fastForward = true;
+      ReflectUtils.setFieldValue(tronNetService, "p2pConfig", new P2pConfig());
+      setAllow.accept(0L);
+      HelloMessage received = (HelloMessage) TronMessageFactory.create(helloMessage.getSendBytes());
 
       // Both legacy signature and pq_auth_sig set → mutex rejects.
       helloMessage.setHelloMessage(base.toBuilder()
@@ -565,24 +585,33 @@ public class RelayServiceTest extends BaseTest {
       Assert.assertFalse(service.checkHelloMessage(helloMessage, channel));
 
       // Derived PQ address does not match the claimed witness address → reject.
-      FNDSA512 strayKeypair = new FNDSA512();
       byte[] strayDigest = Sha256Hash.of(
           ByteArray.fromLong(helloMessage.getTimestamp())).getBytes();
-      byte[] straySig = FNDSA512.sign(strayKeypair.getPrivateKey(), strayDigest);
+      byte[] straySig = strayKeypair.sign(strayDigest);
       helloMessage.setHelloMessage(base.toBuilder()
           .setPqAuthSig(PQAuthSig.newBuilder()
-              .setScheme(PQScheme.FN_DSA_512)
+              .setScheme(pqKeypair.getScheme())
               .setPublicKey(ByteString.copyFrom(strayKeypair.getPublicKey()))
               .setSignature(ByteString.copyFrom(straySig)))
           .build());
       Assert.assertFalse(service.checkHelloMessage(helloMessage, channel));
 
-      // Scheme not activated on chain → reject.
-      helloMessage.setHelloMessage(base);
-      chainBaseManager.getDynamicPropertiesStore().saveAllowFnDsa512(0L);
-      Assert.assertFalse(service.checkHelloMessage(helloMessage, channel));
+      // Relay admission is independent of the proposal. Replays remain invalid.
+      Assert.assertTrue(service.checkHelloMessage(received, channel));
+      Assert.assertFalse(service.checkHelloMessage(received, channel));
+      for (long mode = 1; mode <= 3; mode++) {
+        setAllow.accept(mode);
+        long timestamp = base.getTimestamp() + mode;
+        byte[] hash = Sha256Hash.of(ByteArray.fromLong(timestamp)).getBytes();
+        helloMessage.setHelloMessage(base.toBuilder().setTimestamp(timestamp)
+            .setPqAuthSig(pqAuthSig.toBuilder()
+                .setSignature(ByteString.copyFrom(pqKeypair.sign(hash)))).build());
+        Assert.assertTrue("mode " + mode, service.checkHelloMessage(helloMessage, channel));
+      }
     } finally {
-      chainBaseManager.getDynamicPropertiesStore().saveAllowFnDsa512(previousAllowFnDsa);
+      Args.getInstance().fastForward = previousFastForward;
+      ReflectUtils.setFieldValue(tronNetService, "p2pConfig", previousConfig);
+      setAllow.accept(previousAllow);
       if (previousActive != null) {
         chainBaseManager.getWitnessScheduleStore().saveActiveWitnesses(previousActive);
       }

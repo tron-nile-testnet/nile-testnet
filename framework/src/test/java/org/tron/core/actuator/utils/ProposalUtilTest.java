@@ -15,8 +15,10 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.function.ThrowingRunnable;
+import org.mockito.Mockito;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
+import org.tron.common.runtime.vm.DataWord;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.ForkController;
 import org.tron.core.Constant;
@@ -28,8 +30,12 @@ import org.tron.core.config.args.Args;
 import org.tron.core.consensus.ProposalService;
 import org.tron.core.exception.ContractValidateException;
 import org.tron.core.store.DynamicPropertiesStore;
+import org.tron.core.store.StoreFactory;
 import org.tron.core.utils.ProposalUtil;
 import org.tron.core.utils.ProposalUtil.ProposalType;
+import org.tron.core.vm.PrecompiledContracts;
+import org.tron.core.vm.config.ConfigLoader;
+import org.tron.core.vm.config.VMConfig;
 import org.tron.protos.Protocol;
 
 @Slf4j(topic = "actuator")
@@ -1042,18 +1048,12 @@ public class ProposalUtilTest extends BaseTest {
 
   @Test
   public void blockVersionCheck() {
-    // Block version 40 advertises VERSION_4_8_3_PQ1: the CLOSE_EXCHANGE
-    // fork is live-ready. Activation still requires the 80% witness fork voting of
-    // VERSION_4_8_3_PQ1, and closing exchanges additionally requires a committee proposal, so
-    // the version bump alone does not change consensus behaviour.
-    Assert.assertEquals(41, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(40, ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue());
+    Assert.assertEquals(41, ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
+    Assert.assertEquals(42, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(Parameter.ChainConstant.BLOCK_VERSION,
-        ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
-    // The previous hard fork stays strictly below the advertised block version.
-    Assert.assertTrue("VERSION_4_8_2_4_PQ1 must be below BLOCK_VERSION",
-        ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue()
-            < Parameter.ChainConstant.BLOCK_VERSION);
+        ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue());
+    Assert.assertEquals(1004L, ProposalType.ALLOW_ML_DSA_65.getCode());
   }
 
   @Test
@@ -1173,5 +1173,50 @@ public class ProposalUtilTest extends BaseTest {
       Assert.fail("Should pass when toggling 1 -> 0: " + e.getMessage());
     }
     dynamicPropertiesStore.saveAllowMlDsa44(0L);
+  }
+
+  @Test
+  public void mlDsa65ProposalRequiresPq2AndSupportsFourModes() throws Exception {
+    ForkController fork = Mockito.mock(ForkController.class);
+    long code = ProposalType.ALLOW_ML_DSA_65.getCode();
+    for (long value : new long[]{1, 2, 3}) {
+      assertThrows(ContractValidateException.class,
+          () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, value));
+    }
+    Mockito.when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)).thenReturn(true);
+    for (long invalid : new long[]{-1, 4, Long.MAX_VALUE}) {
+      assertThrows(ContractValidateException.class,
+          () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, invalid));
+    }
+    long previous = dynamicPropertiesStore.getAllowMlDsa65();
+    boolean disabled = ConfigLoader.disable;
+    ConfigLoader.disable = false;
+    try {
+      assertMlDsa65State(false, false);
+      for (long value : new long[]{1, 2, 3, 0}) {
+        ProposalUtil.validator(dynamicPropertiesStore, fork, code, value);
+        ProposalCapsule proposal = new ProposalCapsule(Protocol.Proposal.newBuilder()
+            .putParameters(code, value).build());
+        Assert.assertTrue(ProposalService.process(dbManager, proposal));
+        assertEquals(value, dynamicPropertiesStore.getAllowMlDsa65());
+        assertMlDsa65State(value == 1 || value == 2, value == 1 || value == 3);
+        assertThrows(ContractValidateException.class,
+            () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, value));
+      }
+    } finally {
+      dynamicPropertiesStore.saveAllowMlDsa65(previous);
+      VMConfig.clearLocalSnapshot();
+      ConfigLoader.disable = disabled;
+    }
+  }
+
+  private void assertMlDsa65State(boolean nativeEnabled, boolean tvmEnabled) {
+    assertEquals(nativeEnabled, dynamicPropertiesStore.isPqSchemeAllowed(
+        Protocol.PQScheme.ML_DSA_65));
+    ConfigLoader.load(StoreFactory.getInstance(), true);
+    for (int address : new int[]{0x0200001a, 0x0200001d, 0x0200001e}) {
+      assertEquals(tvmEnabled, PrecompiledContracts.getContractForAddress(
+          new DataWord(address)) != null);
+    }
   }
 }

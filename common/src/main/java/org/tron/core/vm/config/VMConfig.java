@@ -46,6 +46,7 @@ public class VMConfig {
     public boolean allowHardenResourceCalculation;
     public boolean allowFnDsa512;
     public boolean allowMlDsa44;
+    public boolean allowTvmMlDsa65;
     public boolean allowStrictEcdsaValidation;
     public boolean allowOptimizeTvmStorageKey;
     public boolean allowTvmVotePowerOptimization;
@@ -338,6 +339,10 @@ public class VMConfig {
 
   public static boolean allowFnDsa512() {
     return current().allowFnDsa512;
+  }
+
+  public static boolean allowTvmMlDsa65() {
+    return current().allowTvmMlDsa65;
   }
 
   public static boolean allowMlDsa44() {

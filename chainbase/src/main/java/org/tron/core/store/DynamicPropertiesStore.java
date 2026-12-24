@@ -269,6 +269,13 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   private static final byte[] ALLOW_ML_DSA_44 = "ALLOW_ML_DSA_44".getBytes();
 
+  private static final byte[] ALLOW_ML_DSA_65 = "ALLOW_ML_DSA_65".getBytes();
+
+  public static final long PQ_DISABLED = 0L;
+  public static final long PQ_BOTH = 1L;
+  public static final long PQ_NATIVE_ONLY = 2L;
+  public static final long PQ_TVM_ONLY = 3L;
+
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
       "ALLOW_OPTIMIZE_TVM_STORAGE_KEY".getBytes();
@@ -3131,6 +3138,14 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
         .orElse(0L);
   }
 
+  public static boolean allowPqNative(long mode) {
+    return mode == PQ_BOTH || mode == PQ_NATIVE_ONLY;
+  }
+
+  public static boolean allowPqTvm(long mode) {
+    return mode == PQ_BOTH || mode == PQ_TVM_ONLY;
+  }
+
   public long getAllowFnDsa512() {
     return Optional.ofNullable(getUnchecked(ALLOW_FN_DSA_512))
         .map(BytesCapsule::getData)
@@ -3161,6 +3176,21 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
     return getAllowMlDsa44() == 1L;
   }
 
+  public long getAllowMlDsa65() {
+    return Optional.ofNullable(getUnchecked(ALLOW_ML_DSA_65))
+        .map(BytesCapsule::getData)
+        .map(ByteArray::toLong)
+        .orElse(0L);
+  }
+
+  public void saveAllowMlDsa65(long value) {
+    put(ALLOW_ML_DSA_65, new BytesCapsule(ByteArray.fromLong(value)));
+  }
+
+  public boolean allowMlDsa65() {
+    return allowPqNative(getAllowMlDsa65());
+  }
+
   /**
    * Returns true iff at least one post-quantum signature scheme is currently
    * activated. Driven by {@link PQSchemeRegistry#registeredSchemes()} so that
@@ -3184,6 +3214,7 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
     switch (scheme) {
       case FN_DSA_512: return allowFnDsa512();
       case ML_DSA_44: return allowMlDsa44();
+      case ML_DSA_65: return allowMlDsa65();
       default:
         return false;
     }

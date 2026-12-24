@@ -17,6 +17,7 @@ import org.junit.rules.TemporaryFolder;
 import org.tron.common.TestConstants;
 import org.tron.common.crypto.pqc.FNDSA512;
 import org.tron.common.crypto.pqc.MLDSA44;
+import org.tron.common.crypto.pqc.MLDSA65;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.crypto.pqc.PQSignature;
 import org.tron.common.crypto.pqc.PqKeypair;
@@ -56,6 +57,24 @@ public class ArgsPqConfigTest {
     assertEquals(PQScheme.ML_DSA_44, kp.getScheme());
 
     PQSignature expected = PQSchemeRegistry.fromSeed(PQScheme.ML_DSA_44, seed);
+    assertEquals(Hex.toHexString(expected.getPrivateKey()), kp.getPrivateKey());
+    assertEquals(Hex.toHexString(expected.getPublicKey()), kp.getPublicKey());
+  }
+
+  @Test
+  public void mlDsa65SeedDerivesKeypair() throws IOException {
+    byte[] seed = filled(MLDSA65.SEED_LENGTH, (byte) 0x07);
+    Path conf = writeConf(writeKeyFile(
+        "{ \"scheme\": \"ML_DSA_65\", \"seed\": \"" + Hex.toHexString(seed) + "\" }"));
+
+    Args.setParam(new String[]{"--witness"}, conf.toString());
+
+    LocalWitnesses lw = Args.getLocalWitnesses();
+    assertEquals(1, lw.getPqKeypairs().size());
+    PqKeypair kp = lw.getPqKeypairs().get(0);
+    assertEquals(PQScheme.ML_DSA_65, kp.getScheme());
+
+    PQSignature expected = PQSchemeRegistry.fromSeed(PQScheme.ML_DSA_65, seed);
     assertEquals(Hex.toHexString(expected.getPrivateKey()), kp.getPrivateKey());
     assertEquals(Hex.toHexString(expected.getPublicKey()), kp.getPublicKey());
   }

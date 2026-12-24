@@ -39,8 +39,8 @@ import org.tron.protos.contract.SmartContractOuterClass.TriggerSmartContract;
 
 /**
  * Demo client that connects to {@link PQWitnessNode} and continuously broadcasts transfer
- * and TRC20 transactions signed by every registered PQ scheme (FN-DSA-512 and ML-DSA-44)
- * in parallel, plus a parallel ECDSA stream. The witness node activates both PQ schemes
+ * and TRC20 transactions signed by every registered PQ scheme
+ * in parallel, plus a parallel ECDSA stream. The witness node activates all PQ schemes
  * and gives the demo user account an owner permission with one signer key per scheme, so
  * either signature satisfies the threshold-1 owner permission.
  * <p>
@@ -56,7 +56,9 @@ import org.tron.protos.contract.SmartContractOuterClass.TriggerSmartContract;
  *   -Dpqc.fn-dsa-512.transfer.tps=5  (per-scheme transfer rate; 0 disables that stream)
  *   -Dpqc.fn-dsa-512.trc20.tps=0
  *   -Dpqc.ml-dsa-44.transfer.tps=5
+ *   -Dpqc.ml-dsa-65.transfer.tps=0
  *   -Dpqc.ml-dsa-44.trc20.tps=0
+ *   -Dpqc.ml-dsa-65.trc20.tps=0
  *   -Decdsa.private.key=1234567890123456789012345678901234567890123456789012345678901234
  *   -Decdsa.transfer.tps=5
  *   -Decdsa.trc20.tps=0
@@ -106,11 +108,13 @@ public class PQTxSender {
     Map<PQScheme, Double> transfer = new EnumMap<>(PQScheme.class);
     transfer.put(PQScheme.FN_DSA_512, 5.0d);
     transfer.put(PQScheme.ML_DSA_44, 5.0d);
+    transfer.put(PQScheme.ML_DSA_65, 0d);
     DEFAULT_PQ_TRANSFER_TPS = transfer;
 
     Map<PQScheme, Double> trc20 = new EnumMap<>(PQScheme.class);
     trc20.put(PQScheme.FN_DSA_512, 0d);
     trc20.put(PQScheme.ML_DSA_44, 0d);
+    trc20.put(PQScheme.ML_DSA_65, 0d);
     DEFAULT_PQ_TRC20_TPS = trc20;
   }
 

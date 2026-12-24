@@ -9,7 +9,7 @@ import lombok.Setter;
  * Each file holds one keypair. Exactly one material source is supplied:
  * {@code seed}, or {@code privateKey} (plus {@code publicKey} for schemes whose
  * public key BouncyCastle cannot derive from the private key, i.e. FN_DSA_512).
- * For ML_DSA_44 the public key is derived from the private key, so
+ * For ML-DSA the public key is derived from the private key, so
  * {@code publicKey} must be omitted. Parsed by Jackson in {@link WitnessInitializer}.
  *
  * <p>An optional {@code address} (base58check) may be declared; when present it is
