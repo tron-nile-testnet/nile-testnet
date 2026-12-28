@@ -56,7 +56,8 @@ public class P2pChannelInitializer extends ChannelInitializer<NioSocketChannel> 
       final Channel channel = new Channel();
       channel.init(ch.pipeline(), remoteId, nodeDetectMode);
 
-      // Before HELLO, read into a small Netty buffer instead of the normal 256 KiB one.
+      // Until the handshake completes, read at most 1 KB at a time, so that a connection that
+      // stops halfway holds little memory.
       ch.config().setRecvByteBufAllocator(new P2pRecvByteBufAllocator(channel));
 
       // Route STATUS-probe and regular peer cleanup separately.
