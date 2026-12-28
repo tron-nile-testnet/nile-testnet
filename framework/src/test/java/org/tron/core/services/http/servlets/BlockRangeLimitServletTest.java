@@ -69,7 +69,7 @@ public class BlockRangeLimitServletTest extends BaseTest {
   }
 
   private static String overLimit(long max) {
-    return "{\"Error\":\"at most " + max + " blocks per call with existing max block size\"}";
+    return "{\"Error\":\"at most " + max + " blocks per call with highest max block size\"}";
   }
 
   private String limitNext(long startNum, long endNum) throws UnsupportedEncodingException {

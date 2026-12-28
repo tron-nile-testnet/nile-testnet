@@ -1160,7 +1160,7 @@ public class RpcApiServicesTest {
   private static void assertOverBlockRange(long max, ThrowingRunnable query) {
     StatusRuntimeException error = assertThrows(StatusRuntimeException.class, query);
     Assert.assertEquals(Status.Code.INVALID_ARGUMENT, error.getStatus().getCode());
-    Assert.assertEquals("at most " + max + " blocks per call with existing max block size",
+    Assert.assertEquals("at most " + max + " blocks per call with highest max block size",
         error.getStatus().getDescription());
   }
 
