@@ -26,6 +26,9 @@ import org.springframework.context.ApplicationContext;
 import org.tron.common.TestConstants;
 import org.tron.common.application.TronApplicationContext;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
+import org.tron.common.crypto.pqc.PQSignature;
+import org.tron.common.crypto.pqc.SLHDSA;
+import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.PeerManagerStateResetter;
 import org.tron.common.utils.ReflectUtils;
 import org.tron.common.utils.Sha256Hash;
@@ -36,6 +39,8 @@ import org.tron.core.config.args.Args;
 import org.tron.core.exception.P2pException;
 import org.tron.core.net.P2pEventHandlerImpl;
 import org.tron.core.net.TronNetService;
+import org.tron.core.net.message.MessageTypes;
+import org.tron.core.net.message.TronMessageFactory;
 import org.tron.core.net.message.handshake.HelloMessage;
 import org.tron.core.net.peer.PeerConnection;
 import org.tron.core.net.peer.PeerManager;
@@ -213,6 +218,44 @@ public class HandShakeServiceTest {
         .setUnknownFields(nestedUnknown)
         .build();
     assertInvalidHello(getTestHelloMessageBuilder().setPqAuthSig(pqWithUnknown));
+  }
+
+  @Test
+  public void testSlhDsaHelloSizeBoundary() throws Exception {
+    PQSignature key = PQSchemeRegistry.fromSeed(Protocol.PQScheme.SLH_DSA_SHA2_128F,
+        new byte[SLHDSA.SEED_LENGTH]);
+    Builder builder = getTestHelloMessageBuilder();
+    byte[] digest = Sha256Hash.of(ByteArray.fromLong(builder.getTimestamp())).getBytes();
+    Protocol.HelloMessage hello = builder.setAddress(ByteString.copyFrom(key.getAddress()))
+        .setPqAuthSig(Protocol.PQAuthSig.newBuilder()
+            .setScheme(key.getScheme())
+            .setPublicKey(ByteString.copyFrom(key.getPublicKey()))
+            .setSignature(ByteString.copyFrom(key.sign(digest))))
+        .build();
+
+    int limit = HelloMessage.MAX_HELLO_MESSAGE_SIZE;
+    byte[] atLimit = paddedHelloFrame(hello, limit);
+    HelloMessage received = (HelloMessage) TronMessageFactory.create(atLimit);
+    Assert.assertEquals(hello, received.getHelloMessage());
+
+    byte[] overLimit = paddedHelloFrame(hello, limit + 1);
+    P2pException error = Assert.assertThrows(P2pException.class,
+        () -> TronMessageFactory.create(overLimit));
+    Assert.assertEquals(P2pException.TypeEnum.BAD_MESSAGE, error.getType());
+    Assert.assertTrue(error.getMessage().contains("exceeds " + limit));
+  }
+
+  private static byte[] paddedHelloFrame(Protocol.HelloMessage hello, int payloadSize)
+      throws Exception {
+    ByteArrayOutputStream frame = new ByteArrayOutputStream();
+    frame.write(MessageTypes.P2P_HELLO.asByte());
+    hello.writeTo(frame);
+    // Top-level unknown field 2000 adds a two-byte tag and a two-byte length here.
+    CodedOutputStream out = CodedOutputStream.newInstance(frame);
+    out.writeByteArray(2000, new byte[payloadSize - hello.getSerializedSize() - 4]);
+    out.flush();
+    Assert.assertEquals(payloadSize + 1, frame.size());
+    return frame.toByteArray();
   }
 
   // The raw inbound size is bounded before parsing. Covers the three ways the

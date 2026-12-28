@@ -1220,18 +1220,11 @@ public class TransactionsMsgHandlerTest extends BaseTest {
     TransactionsMsgHandler handler = newHandler();
     handler.init();
     injectChainBaseManager(handler);
-    // Activate a PQ scheme so the not-allowed gate passes and the size checks run.
+    // Enable PQ transactions so each signature reaches the per-entry checks.
     long prevAllow = chainBaseManager.getDynamicPropertiesStore().getAllowFnDsa512();
     chainBaseManager.getDynamicPropertiesStore().saveAllowFnDsa512(1L);
     try {
       PeerConnection peer = Mockito.mock(PeerConnection.class);
-
-      BalanceContract.TransferContract transferContract = BalanceContract.TransferContract
-          .newBuilder()
-          .setAmount(10)
-          .setOwnerAddress(ByteString.copyFrom(ByteArray.fromHexString("121212a9cf")))
-          .setToAddress(ByteString.copyFrom(ByteArray.fromHexString("232323a9cf")))
-          .build();
 
       int pk = PQSchemeRegistry.getPublicKeyLength(Protocol.PQScheme.FN_DSA_512);
       int sig = PQSchemeRegistry.getSignatureLength(Protocol.PQScheme.FN_DSA_512);
@@ -1247,22 +1240,6 @@ public class TransactionsMsgHandlerTest extends BaseTest {
           .setSignature(ByteString.copyFrom(new byte[sig]))
           .setUnknownFields(unknown)
           .build();
-      Protocol.Transaction smuggledTrx = Protocol.Transaction.newBuilder()
-          .setRawData(Protocol.Transaction.raw.newBuilder()
-              .setRefBlockNum(1)
-              .addContract(Protocol.Transaction.Contract.newBuilder()
-                  .setType(Protocol.Transaction.Contract.ContractType.TransferContract)
-                  .setParameter(Any.pack(transferContract)).build())
-              .build())
-          .addPqAuthSig(smuggled)
-          .build();
-      List<Protocol.Transaction> smuggledList = new ArrayList<>();
-      smuggledList.add(smuggledTrx);
-      stubAdvInvRequest(peer, new TransactionsMessage(smuggledList));
-      P2pException ex = Assert.assertThrows(P2pException.class,
-          () -> handler.processMessage(peer, new TransactionsMessage(smuggledList)));
-      Assert.assertEquals(TypeEnum.BAD_TRX, ex.getType());
-      Assert.assertTrue(ex.getMessage().contains("pq_auth_sig size is out of bounds"));
 
       // oversized public_key for the declared scheme → also rejected.
       Protocol.PQAuthSig oversized = Protocol.PQAuthSig.newBuilder()
@@ -1270,22 +1247,28 @@ public class TransactionsMsgHandlerTest extends BaseTest {
           .setPublicKey(ByteString.copyFrom(new byte[pk + 1]))
           .setSignature(ByteString.copyFrom(new byte[sig]))
           .build();
-      Protocol.Transaction oversizedTrx = Protocol.Transaction.newBuilder()
-          .setRawData(Protocol.Transaction.raw.newBuilder()
-              .setRefBlockNum(2)
-              .addContract(Protocol.Transaction.Contract.newBuilder()
-                  .setType(Protocol.Transaction.Contract.ContractType.TransferContract)
-                  .setParameter(Any.pack(transferContract)).build())
-              .build())
-          .addPqAuthSig(oversized)
+
+      // A block-only scheme is invalid even with the expected key and signature sizes.
+      Protocol.PQScheme blockOnly = Protocol.PQScheme.SLH_DSA_SHA2_128F;
+      Protocol.PQAuthSig wrongScheme = Protocol.PQAuthSig.newBuilder()
+          .setScheme(blockOnly)
+          .setPublicKey(ByteString.copyFrom(
+              new byte[PQSchemeRegistry.getPublicKeyLength(blockOnly)]))
+          .setSignature(ByteString.copyFrom(
+              new byte[PQSchemeRegistry.getSignatureLength(blockOnly)]))
           .build();
-      List<Protocol.Transaction> oversizedList = new ArrayList<>();
-      oversizedList.add(oversizedTrx);
-      stubAdvInvRequest(peer, new TransactionsMessage(oversizedList));
-      P2pException ex2 = Assert.assertThrows(P2pException.class,
-          () -> handler.processMessage(peer, new TransactionsMessage(oversizedList)));
-      Assert.assertEquals(TypeEnum.BAD_TRX, ex2.getType());
-      Assert.assertTrue(ex2.getMessage().contains("pq_auth_sig size is out of bounds"));
+
+      Protocol.Transaction transfer = admissionTransaction(false);
+      for (Protocol.PQAuthSig auth : Arrays.asList(smuggled, oversized, wrongScheme)) {
+        Protocol.Transaction tx = transfer.toBuilder().addPqAuthSig(auth).build();
+        TransactionsMessage msg = new TransactionsMessage(Collections.singletonList(tx));
+        stubAdvInvRequest(peer, msg);
+        P2pException ex = Assert.assertThrows(P2pException.class,
+            () -> handler.processMessage(peer, msg));
+        Assert.assertEquals(TypeEnum.BAD_TRX, ex.getType());
+        Assert.assertTrue(ex.getMessage().contains(
+            "invalid pq_auth_sig for transaction, scheme: " + auth.getScheme()));
+      }
     } finally {
       chainBaseManager.getDynamicPropertiesStore().saveAllowFnDsa512(prevAllow);
       handler.close();

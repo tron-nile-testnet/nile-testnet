@@ -1,7 +1,9 @@
 package org.tron.plugins;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -11,10 +13,13 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Collections;
 import java.util.Locale;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.tron.core.config.args.WitnessInitializer;
+import org.tron.core.exception.TronError;
 import picocli.CommandLine;
 
 public class PqKeyNewTest {
@@ -46,6 +51,63 @@ public class PqKeyNewTest {
     assertEquals("publicKey should be 2624 hex chars",
         2624, key.get("publicKey").asText().length());
     assertTrue("address should start with T", key.get("address").asText().startsWith("T"));
+  }
+
+  @Test
+  public void testNewSlhDsaWitnessKey() throws Exception {
+    File dir = tempFolder.newFolder("slh-dsa");
+    StringWriter out = new StringWriter();
+    CommandLine cmd = new CommandLine(new Toolkit()).setOut(new PrintWriter(out));
+    assertEquals(0, cmd.execute("pq-key", "new",
+        "--scheme", "slh_dsa_sha2_128f", "--output-dir", dir.getAbsolutePath()));
+    assertSlhDsaWitnessWarning(out.toString());
+    assertFalse(out.toString().contains("grants full control"));
+    File[] files = dir.listFiles();
+    assertNotNull(files);
+    assertEquals(1, files.length);
+    JsonNode key = MAPPER.readTree(files[0]);
+    assertEquals("SLH_DSA_SHA2_128F", key.get("scheme").asText());
+    assertEquals(96, key.get("seed").asText().length());
+    assertEquals(128, key.get("privateKey").asText().length());
+    assertEquals(64, key.get("publicKey").asText().length());
+    assertEquals(key.get("publicKey").asText(), WitnessInitializer.buildPqWitnesses(
+        Collections.singletonList(files[0].getAbsolutePath()), key.get("address").asText())
+        .getPqKeypairs().get(0).getPublicKey());
+  }
+
+  @Test
+  public void testSlhDsaWitnessJsonWarning() throws Exception {
+    File dir = tempFolder.newFolder("slh-json");
+    StringWriter out = new StringWriter();
+    CommandLine cmd = new CommandLine(new Toolkit()).setOut(new PrintWriter(out));
+    assertEquals(0, cmd.execute("pq-key", "new", "--scheme", "SLH_DSA_SHA2_128F",
+        "--output-dir", dir.getAbsolutePath(), "--json"));
+
+    JsonNode summary = MAPPER.readTree(out.toString());
+    assertSlhDsaWitnessWarning(summary.path("warning").asText());
+    JsonNode key = MAPPER.readTree(new File(summary.get("file").asText()));
+    assertFalse(key.has("warning"));
+    assertEquals(key.get("address"), summary.get("address"));
+    assertEquals(key.get("scheme"), summary.get("scheme"));
+  }
+
+  private static void assertSlhDsaWitnessWarning(String message) {
+    assertTrue(message.contains("block signing and fast-forward authentication"));
+    assertTrue(message.contains("cannot sign transactions"));
+    assertTrue(message.contains("DO NOT send funds to this address"));
+  }
+
+  @Test
+  public void smallSlhDsaKeyIsForTransactionsOnly() throws Exception {
+    File dir = tempFolder.newFolder("slh-small");
+    assertEquals(0, new CommandLine(new Toolkit()).execute("pq-key", "new",
+        "--scheme", "SLH_DSA_SHA2_128S", "--output-dir", dir.getAbsolutePath()));
+    File[] files = dir.listFiles();
+    assertNotNull(files);
+    assertEquals(1, files.length);
+    assertEquals("SLH_DSA_SHA2_128S", MAPPER.readTree(files[0]).get("scheme").asText());
+    assertThrows(TronError.class, () -> WitnessInitializer.buildPqWitnesses(
+        Collections.singletonList(files[0].getAbsolutePath()), null));
   }
 
   @Test
@@ -89,6 +151,7 @@ public class PqKeyNewTest {
     JsonNode summary = MAPPER.readTree(out.toString().trim());
     assertTrue("address should start with T", summary.get("address").asText().startsWith("T"));
     assertEquals("ML_DSA_44", summary.get("scheme").asText());
+    assertFalse(summary.has("warning"));
     assertTrue("file path should be present", summary.has("file"));
   }
 

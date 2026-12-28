@@ -26,8 +26,11 @@ public class HelloMessage extends TronMessage {
   @Getter
   private Protocol.HelloMessage helloMessage;
 
-  /** Raw inbound hello size cap, enforced before parsing. */
-  public static final int MAX_HELLO_MESSAGE_SIZE = 16 * 1024;
+  /**
+   * The encoded SLH-DSA-128f pq_auth_sig uses 17,132 bytes, leaving 1,300 bytes
+   * for the other Hello fields. The message type byte is excluded.
+   */
+  public static final int MAX_HELLO_MESSAGE_SIZE = 18 * 1024;
 
   public HelloMessage(byte type, byte[] rawData) throws Exception {
     this(rawData);
@@ -220,7 +223,7 @@ public class HelloMessage extends TronMessage {
 
     // PQ signatures are bounded by scheme and reject nested unknown fields.
     if (this.helloMessage.hasPqAuthSig()
-        && !PQAuthSigValidator.isLengthWithinBounds(this.helloMessage.getPqAuthSig())) {
+        && !PQAuthSigValidator.isValidForRelay(this.helloMessage.getPqAuthSig())) {
       return false;
     }
 

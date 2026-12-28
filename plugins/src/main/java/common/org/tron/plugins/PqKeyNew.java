@@ -19,8 +19,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import org.bouncycastle.util.encoders.Hex;
-import org.tron.common.crypto.pqc.FNDSA512;
-import org.tron.common.crypto.pqc.MLDSA44;
+import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.crypto.pqc.PQSignature;
 import org.tron.common.utils.StringUtil;
 import org.tron.protos.Protocol.PQScheme;
@@ -38,12 +37,17 @@ public class PqKeyNew implements Callable<Integer> {
 
   private static final DateTimeFormatter TIMESTAMP_FMT =
       DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss").withZone(ZoneOffset.UTC);
+  private static final String SLH_128F_WARNING =
+      "SLH-DSA-128f is only for block signing and fast-forward authentication."
+          + " This key cannot sign transactions. DO NOT send funds to this address.";
 
   @Spec
   private CommandSpec spec;
 
   @Option(names = {"--scheme"},
-      description = "PQ signature scheme: FN_DSA_512, ML_DSA_44 (default: ${DEFAULT-VALUE})",
+      description = "PQ signature scheme: FN_DSA_512, ML_DSA_44,"
+          + " SLH_DSA_SHA2_128S, SLH_DSA_SHA2_128F"
+          + " (default: ${DEFAULT-VALUE})",
       defaultValue = "FN_DSA_512")
   private String scheme;
 
@@ -53,14 +57,14 @@ public class PqKeyNew implements Callable<Integer> {
   private File outputDir;
 
   @Option(names = {"--json"},
-      description = "Print a JSON summary (address, scheme, file path) instead of"
-          + " human-readable text")
+      description = "Print a JSON summary with the address, scheme, file path"
+          + " and a warning for SLH_DSA_SHA2_128F")
   private boolean json;
 
   @Option(names = {"--seed"},
       description = "Optional hex-encoded seed to derive the key from."
           + " Length must match the scheme (FN_DSA_512: 48 bytes / 96 hex chars,"
-          + " ML_DSA_44: 32 bytes / 64 hex chars)."
+          + " SLH-DSA: 48 bytes, ML_DSA_44: 32 bytes / 64 hex chars)."
           + " If omitted, a random seed is generated.")
   private String seed;
 
@@ -76,15 +80,13 @@ public class PqKeyNew implements Callable<Integer> {
 
       KeystoreCliUtils.ensureDirectory(outputDir);
 
-      int seedLen = pqScheme == PQScheme.FN_DSA_512
-          ? FNDSA512.SEED_LENGTH : MLDSA44.SEED_LENGTH;
+      int seedLen = PQSchemeRegistry.getSeedLength(pqScheme);
       byte[] seedBytes = parseSeed(seed, pqScheme, seedLen, err);
       if (seedBytes == null) {
         return 1;
       }
 
-      PQSignature kp = pqScheme == PQScheme.FN_DSA_512
-          ? new FNDSA512(seedBytes) : new MLDSA44(seedBytes);
+      PQSignature kp = PQSchemeRegistry.fromSeed(pqScheme, seedBytes);
       String address = StringUtil.encode58Check(kp.getAddress());
 
       String keyJson = buildJson(pqScheme, seedBytes, kp, address);
@@ -98,6 +100,9 @@ public class PqKeyNew implements Callable<Integer> {
         node.put("address", address);
         node.put("scheme", pqScheme.name());
         node.put("file", outFile.getPath());
+        if (pqScheme == PQScheme.SLH_DSA_SHA2_128F) {
+          node.put("warning", SLH_128F_WARNING);
+        }
         out.println(mapper.writeValueAsString(node));
       } else {
         out.println("Your new PQ key was generated");
@@ -106,11 +111,16 @@ public class PqKeyNew implements Callable<Integer> {
         out.println("Public address of the key:   " + address);
         out.println("Path of the key file:        " + outFile.getPath());
         out.println();
-        out.println("- You can share your public address with anyone.");
-        out.println("- You must NEVER share the key file with anyone!"
-            + " The key grants full control over the corresponding address!");
-        out.println("- You must BACKUP your key file! Loss of the file means"
-            + " loss of access to the address.");
+        if (pqScheme == PQScheme.SLH_DSA_SHA2_128F) {
+          out.println("WARNING: " + SLH_128F_WARNING);
+          out.println("- Back up your key file and never share it with anyone.");
+        } else {
+          out.println("- You can share your public address with anyone.");
+          out.println("- You must NEVER share the key file with anyone!"
+              + " The key grants full control over the corresponding address!");
+          out.println("- You must BACKUP your key file! Loss of the file means"
+              + " loss of access to the address.");
+        }
         out.println("- privateKey takes priority at load time; seed is retained as a backup.");
         if (pqScheme == PQScheme.FN_DSA_512) {
           out.println();
@@ -128,13 +138,13 @@ public class PqKeyNew implements Callable<Integer> {
   }
 
   private static PQScheme parseScheme(String name, PrintWriter err) {
-    if ("FN_DSA_512".equalsIgnoreCase(name)) {
-      return PQScheme.FN_DSA_512;
+    for (PQScheme candidate : PQSchemeRegistry.registeredSchemes()) {
+      if (candidate.name().equalsIgnoreCase(name)) {
+        return candidate;
+      }
     }
-    if ("ML_DSA_44".equalsIgnoreCase(name)) {
-      return PQScheme.ML_DSA_44;
-    }
-    err.println("Unknown scheme '" + name + "'. Valid values: FN_DSA_512, ML_DSA_44");
+    err.println("Unknown scheme '" + name + "'. Valid values: "
+        + PQSchemeRegistry.registeredSchemes());
     return null;
   }
 

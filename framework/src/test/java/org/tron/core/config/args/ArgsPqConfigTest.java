@@ -20,7 +20,9 @@ import org.tron.common.crypto.pqc.MLDSA44;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.crypto.pqc.PQSignature;
 import org.tron.common.crypto.pqc.PqKeypair;
+import org.tron.common.crypto.pqc.SLHDSA;
 import org.tron.common.utils.LocalWitnesses;
+import org.tron.common.utils.StringUtil;
 import org.tron.core.exception.TronError;
 import org.tron.protos.Protocol.PQScheme;
 
@@ -101,6 +103,45 @@ public class ArgsPqConfigTest {
     assertEquals(PQScheme.FN_DSA_512, kp.getScheme());
     assertEquals(Hex.toHexString(fn.getPrivateKey()), kp.getPrivateKey());
     assertEquals(Hex.toHexString(fn.getPublicKey()), kp.getPublicKey());
+  }
+
+  @Test
+  public void slhDsa128fRequiresWitnessAccount() throws IOException {
+    Path conf = writeConf(writeSlhDsa128fKey());
+    TronError err = assertThrows(TronError.class,
+        () -> Args.setParam(new String[]{"--witness"}, conf.toString()));
+    assertEquals(TronError.ErrCode.WITNESS_INIT, err.getErrCode());
+    assertTrue(err.getMessage().contains("localPqWitness.accountAddress"));
+  }
+
+  @Test
+  public void slhDsa128fUsesExplicitWitnessAccount() throws IOException {
+    String address = StringUtil.encode58Check(new MLDSA44().getAddress());
+    Path conf = writeConfWithAddress(address, writeSlhDsa128fKey());
+    Args.setParam(new String[]{"--witness"}, conf.toString());
+
+    LocalWitnesses witnesses = Args.getLocalWitnesses();
+    assertEquals(PQScheme.SLH_DSA_SHA2_128F, witnesses.getPqKeypairs().get(0).getScheme());
+    assertEquals(address, StringUtil.encode58Check(witnesses.getPqWitnessAccountAddress()));
+  }
+
+  @Test
+  public void slhDsa128fRejectsOtherPqKeys() throws IOException {
+    MLDSA44 ml = new MLDSA44();
+    String mlFile = writeKeyFile("{ \"scheme\": \"ML_DSA_44\", \"privateKey\": \""
+        + Hex.toHexString(ml.getPrivateKey()) + "\" }");
+    String slhFile = writeSlhDsa128fKey();
+    for (String address : Arrays.asList(null, "  ", StringUtil.encode58Check(ml.getAddress()))) {
+      TronError err = assertThrows(TronError.class, () -> WitnessInitializer.buildPqWitnesses(
+          Arrays.asList(mlFile, slhFile), address));
+      assertEquals(TronError.ErrCode.WITNESS_INIT, err.getErrCode());
+      assertTrue(err.getMessage().contains("localPqWitness.accountAddress"));
+    }
+  }
+
+  private String writeSlhDsa128fKey() throws IOException {
+    return writeKeyFile("{ \"scheme\": \"SLH_DSA_SHA2_128F\", \"seed\": \""
+        + Hex.toHexString(new byte[SLHDSA.SEED_LENGTH]) + "\" }");
   }
 
   @Test
@@ -257,6 +298,11 @@ public class ArgsPqConfigTest {
 
   /** Write a node config whose localPqWitness.keys references the given file paths. */
   private Path writeConf(String... keyFilePaths) throws IOException {
+    return writeConfWithAddress(null, keyFilePaths);
+  }
+
+  private Path writeConfWithAddress(String accountAddress, String... keyFilePaths)
+      throws IOException {
     Path conf = Files.createTempFile(tmp.getRoot().toPath(), "pqc-args-", ".conf");
     StringBuilder keys = new StringBuilder();
     for (String p : keyFilePaths) {
@@ -265,6 +311,7 @@ public class ArgsPqConfigTest {
     String body = "include classpath(\"" + TestConstants.TEST_CONF + "\")\n"
         + "localwitness = []\n"
         + "localPqWitness = {\n"
+        + (accountAddress == null ? "" : "  accountAddress = \"" + accountAddress + "\"\n")
         + "  keys = [\n"
         + keys
         + "  ]\n"
