@@ -37,6 +37,9 @@ public class PqKeyNew implements Callable<Integer> {
 
   private static final DateTimeFormatter TIMESTAMP_FMT =
       DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss").withZone(ZoneOffset.UTC);
+  private static final String SLH_128F_WARNING =
+      "SLH-DSA-128f is only for block signing and fast-forward authentication."
+          + " This key cannot sign transactions. DO NOT send funds to this address.";
 
   @Spec
   private CommandSpec spec;
@@ -54,8 +57,8 @@ public class PqKeyNew implements Callable<Integer> {
   private File outputDir;
 
   @Option(names = {"--json"},
-      description = "Print a JSON summary (address, scheme, file path) instead of"
-          + " human-readable text")
+      description = "Print a JSON summary with the address, scheme, file path"
+          + " and a warning for SLH_DSA_SHA2_128F")
   private boolean json;
 
   @Option(names = {"--seed"},
@@ -97,6 +100,9 @@ public class PqKeyNew implements Callable<Integer> {
         node.put("address", address);
         node.put("scheme", pqScheme.name());
         node.put("file", outFile.getPath());
+        if (pqScheme == PQScheme.SLH_DSA_SHA2_128F) {
+          node.put("warning", SLH_128F_WARNING);
+        }
         out.println(mapper.writeValueAsString(node));
       } else {
         out.println("Your new PQ key was generated");
@@ -105,11 +111,16 @@ public class PqKeyNew implements Callable<Integer> {
         out.println("Public address of the key:   " + address);
         out.println("Path of the key file:        " + outFile.getPath());
         out.println();
-        out.println("- You can share your public address with anyone.");
-        out.println("- You must NEVER share the key file with anyone!"
-            + " The key grants full control over the corresponding address!");
-        out.println("- You must BACKUP your key file! Loss of the file means"
-            + " loss of access to the address.");
+        if (pqScheme == PQScheme.SLH_DSA_SHA2_128F) {
+          out.println("WARNING: " + SLH_128F_WARNING);
+          out.println("- Back up your key file and never share it with anyone.");
+        } else {
+          out.println("- You can share your public address with anyone.");
+          out.println("- You must NEVER share the key file with anyone!"
+              + " The key grants full control over the corresponding address!");
+          out.println("- You must BACKUP your key file! Loss of the file means"
+              + " loss of access to the address.");
+        }
         out.println("- privateKey takes priority at load time; seed is retained as a backup.");
         if (pqScheme == PQScheme.FN_DSA_512) {
           out.println();

@@ -121,8 +121,8 @@ public class WitnessInitializer {
 
   /**
    * Init for PQ-only witness nodes (no legacy ECDSA key). Each PqKeypair carries its own PQScheme.
-   * When {@code pqWitnessAccountAddress} is blank, the address is derived from the first PQ public
-   * key via {@link PQSchemeRegistry#computeAddress(PQScheme, byte[])} using that entry's scheme.
+   * SLH-DSA-128f requires an explicit witness account because it cannot sign transactions.
+   * Other schemes default to the address derived from the first PQ public key.
    * Only {@code pqWitnessAccountAddress} is populated; the legacy ECDSA-side field stays
    * {@code null} so downstream callers must decide which identity (ECDSA vs PQ) to consult.
    */
@@ -149,6 +149,8 @@ public class WitnessInitializer {
             TronError.ErrCode.WITNESS_INIT);
       }
       logger.debug("Got localPqWitness.accountAddress from config.conf");
+    } else if (pqKeypairs.stream().anyMatch(kp -> kp.getScheme() == PQScheme.SLH_DSA_SHA2_128F)) {
+      throw witnessError("localPqWitness.accountAddress is required for SLH_DSA_SHA2_128F");
     } else {
       logger.debug("Derived PQ-only witness address from public key");
     }

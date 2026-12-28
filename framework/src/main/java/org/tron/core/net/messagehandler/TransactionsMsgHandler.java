@@ -195,7 +195,8 @@ public class TransactionsMsgHandler implements TronMsgHandler {
       for (PQAuthSig pqAuthSig : trx.getPqAuthSigList()) {
         if (!PQAuthSigValidator.isValidForTransaction(pqAuthSig)) {
           throw new P2pException(TypeEnum.BAD_TRX,
-              "tx " + item.getHash() + " pq_auth_sig size is out of bounds");
+              "tx " + item.getHash() + " invalid pq_auth_sig for transaction, scheme: "
+                  + pqAuthSig.getScheme());
         }
       }
     }

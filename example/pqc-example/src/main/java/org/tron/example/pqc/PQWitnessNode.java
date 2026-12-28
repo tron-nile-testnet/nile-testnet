@@ -265,6 +265,7 @@ public class PQWitnessNode {
     String keyPath = keyFile.toAbsolutePath().toString().replace("\\", "\\\\");
     String body = "include classpath(\"config-test.conf\")\n"
         + "localPqWitness = {\n"
+        + "  accountAddress = \"" + address + "\"\n"
         + "  keys = [\n"
         + "    \"" + keyPath + "\"\n"
         + "  ]\n"

@@ -325,6 +325,12 @@ Field lengths in hexadecimal characters:
 > **NOTE (FN_DSA_512):** The `seed` field is for reference only. Falcon keygen is NOT bit-stable
 > across JVM versions or CPU architectures — `privateKey` + `publicKey` are always used.
 
+> **Warning for `SLH_DSA_SHA2_128F`**
+>
+> **Do not send funds to the generated address.** This key can only sign blocks and authenticate
+> fast-forward handshakes. It cannot sign transactions. Set `localPqWitness.accountAddress` to
+> the SR account that authorizes this key and list only this key file in `localPqWitness.keys`.
+
 **JSON summary output (`--json`):**
 
 ```json
@@ -335,12 +341,12 @@ Field lengths in hexadecimal characters:
 
 - `--scheme`: PQ signature scheme, default: `FN_DSA_512`. Valid values: `FN_DSA_512`, `ML_DSA_44`, `SLH_DSA_SHA2_128S`, `SLH_DSA_SHA2_128F`. For SLH-DSA, choose 128s for transactions and 128f for SR block signing and fast-forward relay authentication.
 - `--output-dir`: Output directory, default: `Wallet`. Created automatically if missing.
-- `--json`: Print a JSON summary (address, scheme, file path) to stdout instead of human-readable text.
+- `--json`: Print a JSON summary (address, scheme, file path) to stdout. For `SLH_DSA_SHA2_128F`, the summary also includes a `warning` field. The key file format stays the same.
 - `-h | --help`: Provide the help info.
 
 **Security notes:**
 
 - The key file is written with `0600` (owner-read/write only) permissions on POSIX systems.
-- Never share the key file. It grants full control over the corresponding address.
-- Back up the key file. Loss of the file means loss of access to the address.
+- Never share the key file. Anyone with the file can sign with this key.
+- Keep a secure backup of the key file.
 > **Note:** `--password-file` and `--key-file` must be owner-only (`chmod 600`). Files readable or writable by group/other are rejected — create them with a restrictive umask or run `chmod 600 <file>` before use.
