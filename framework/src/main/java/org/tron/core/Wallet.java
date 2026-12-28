@@ -1765,6 +1765,12 @@ public class Wallet {
         .setValue(dbManager.getDynamicPropertiesStore().getMaxBlockSize())
         .build());
 
+    // Not a proposal value; the range block and shielded note scan limits are derived from it.
+    builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
+        .setKey("getHistoryHighestMaxBlockSize")
+        .setValue(dbManager.getDynamicPropertiesStore().getHistoryHighestMaxBlockSize())
+        .build());
+
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
         .setKey("getAllowOptimizeTvmStorage")
         .setValue(dbManager.getDynamicPropertiesStore().getAllowOptimizeTvmStorage())

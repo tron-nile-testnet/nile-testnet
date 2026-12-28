@@ -22,6 +22,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.core.config.Parameter.ChainConstant.DELEGATE_PERIOD;
 import static org.tron.core.config.Parameter.ChainConstant.TRX_PRECISION;
 import static org.tron.protos.contract.Common.ResourceCode.BANDWIDTH;
@@ -1160,15 +1161,16 @@ public class WalletTest extends BaseTest {
   @Test
   public void testGetChainParameters() {
     Protocol.ChainParameters params = wallet.getChainParameters();
-    //getTotalEnergyAverageUsage & getTotalEnergyCurrentLimit have not ProposalType.
-    Assert.assertEquals(ProposalType.values().length + 2, params.getChainParameterCount());
+    //getTotalEnergyAverageUsage, getTotalEnergyCurrentLimit & getHistoryHighestMaxBlockSize
+    //have not ProposalType.
+    Assert.assertEquals(ProposalType.values().length + 3, params.getChainParameterCount());
   }
 
   @Test
   public void testGetCloseExchangeChainParameter() {
     Protocol.ChainParameters params = wallet.getChainParameters();
-    // CLOSE_EXCHANGE adds one ProposalType and one chain parameter, keeping the +2 invariant.
-    Assert.assertEquals(ProposalType.values().length + 2, params.getChainParameterCount());
+    // CLOSE_EXCHANGE adds one ProposalType and one chain parameter, keeping the +3 invariant.
+    Assert.assertEquals(ProposalType.values().length + 3, params.getChainParameterCount());
 
     dbManager.getDynamicPropertiesStore().saveCloseExchange(2);
     params = wallet.getChainParameters();
@@ -1179,6 +1181,41 @@ public class WalletTest extends BaseTest {
         .orElse(null);
     Assert.assertNotNull("getCloseExchange chain parameter must be exposed", closeExchange);
     Assert.assertEquals(2L, closeExchange.getValue());
+  }
+
+  @Test
+  public void testGetMaxBlockSizeChainParameters() {
+    DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
+    try {
+      assertBlockSizeParameters(BLOCK_SIZE, BLOCK_SIZE);
+
+      store.saveMaxBlockSize(20_000_000L);
+      assertBlockSizeParameters(20_000_000L, 20_000_000L);
+
+      // Lowering the value keeps the highest one, which the API limits follow.
+      store.saveMaxBlockSize(5_000_000L);
+      assertBlockSizeParameters(5_000_000L, 20_000_000L);
+    } finally {
+      store.saveMaxBlockSize(BLOCK_SIZE);
+      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
+    }
+  }
+
+  private void assertBlockSizeParameters(long current, long highest) {
+    Assert.assertEquals(current, getChainParameter("getMaxBlockSize"));
+    long exposed = getChainParameter("getHistoryHighestMaxBlockSize");
+    Assert.assertEquals(highest, exposed);
+    // Clients derive the API limits from the exposed value this way.
+    Assert.assertEquals(100L * 2_000_000L / exposed, wallet.getBlockRangeLimit());
+    Assert.assertEquals(1_000L * 2_000_000L / exposed, wallet.getShieldedScanRangeLimit());
+  }
+
+  private long getChainParameter(String key) {
+    return wallet.getChainParameters().getChainParameterList().stream()
+        .filter(parameter -> key.equals(parameter.getKey()))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError(key + " is not exposed"))
+        .getValue();
   }
 
   @Test
