@@ -24,6 +24,8 @@ public class BlockSizeLimitTest {
     assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getP2pBlockMessageLimit());
     assertEquals(100, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(500, BlockSizeLimit.getMaxPendingBlocks(500));
+    // 1 GB holds 500 blocks of 2 MB, so a larger configured value is cut to that.
+    assertEquals(500, BlockSizeLimit.getMaxPendingBlocks(2_000));
     assertEquals(200, fetchBlockTimeout(200));
     assertEquals(100, fetchBlockTimeout(100));
   }
@@ -36,6 +38,8 @@ public class BlockSizeLimitTest {
     assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getP2pBlockMessageLimit());
     assertEquals(40, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(200, BlockSizeLimit.getMaxPendingBlocks(500));
+    // A configured value that fits in 1 GB is kept.
+    assertEquals(100, BlockSizeLimit.getMaxPendingBlocks(100));
     assertEquals(400, fetchBlockTimeout(200));
     assertEquals(400, fetchBlockTimeout(100));
     // A configured value above 400 ms is kept.
@@ -46,8 +50,8 @@ public class BlockSizeLimitTest {
     assertEquals(20_002_000, BlockSizeLimit.getP2pBlockMessageLimit());
     assertEquals(10, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(50, BlockSizeLimit.getMaxPendingBlocks(500));
-    // The smallest configurable sync cache, 50 blocks, still covers five.
-    assertEquals(5, BlockSizeLimit.getMaxPendingBlocks(50));
+    // The smallest configurable value, 50, fits in 1 GB at any limit.
+    assertEquals(50, BlockSizeLimit.getMaxPendingBlocks(50));
     assertEquals(600, fetchBlockTimeout(200));
   }
 

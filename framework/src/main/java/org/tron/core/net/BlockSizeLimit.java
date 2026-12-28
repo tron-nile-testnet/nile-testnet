@@ -13,20 +13,23 @@ import org.tron.p2p.base.Parameter;
  * Network sizes derived from the highest MAX_BLOCK_SIZE value, which is read from the database
  * on every use.
  *
- * <p>Each derived size equals its fixed default at BLOCK_SIZE. Block counts shrink in
- * proportion as the limit grows, so the bytes they cover stay the same.
+ * <p>Each derived size equals its fixed default at BLOCK_SIZE. Block counts shrink as the
+ * limit grows, so the bytes they cover stay bounded.
  */
 public final class BlockSizeLimit {
 
   // Room for the message type byte and the p2p compression wrapper around a block message.
   private static final int P2P_OVERHEAD = ONE_THOUSAND;
 
+  // Most bytes of full blocks a syncing node fetches ahead of processing.
+  private static final long MAX_PENDING_BYTES = 1_000_000_000; // 1 GB
+
   // Fetch timeout for block sizes between 2 MB and 10 MB.
   private static final long RAISED_FETCH_BLOCK_TIMEOUT = 400;
 
   // Fetch timeout for block sizes above 10 MB: two round trips of about 225 ms plus the transfer.
   private static final long LARGE_FETCH_BLOCK_TIMEOUT = 600;
-  private static final long LARGE_BLOCK_SIZE = 10_000_000;
+  private static final long LARGE_BLOCK_SIZE = 10_000_000; // 10 MB
 
   private BlockSizeLimit() {
   }
@@ -55,9 +58,9 @@ public final class BlockSizeLimit {
     return (int) scaleByBlockSize(MAX_BLOCK_FETCH_PER_PEER, getHistoryMaxBlockSize());
   }
 
-  /** Blocks a syncing node fetches ahead of processing, from the configured default. */
+  /** Blocks a syncing node fetches ahead of processing: the configured count, up to 1 GB. */
   public static int getMaxPendingBlocks(int configured) {
-    return (int) scaleByBlockSize(configured, getHistoryMaxBlockSize());
+    return (int) StrictMathWrapper.min(MAX_PENDING_BYTES / getHistoryMaxBlockSize(), configured);
   }
 
   /**
