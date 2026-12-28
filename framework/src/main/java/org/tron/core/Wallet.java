@@ -2123,7 +2123,7 @@ public class Wallet {
   /** Fails a range over the limit once the block size limit has been raised. */
   public void checkBlockRange(long blocks, long max) throws BadItemException {
     if (blocks > max && getBlockRangeLimit() < BLOCK_RANGE_LIMIT) {
-      throw new BadItemException("at most " + max + " blocks per call with highest max block size");
+      throw new BadItemException("at most " + max + " blocks per call");
     }
   }
 
