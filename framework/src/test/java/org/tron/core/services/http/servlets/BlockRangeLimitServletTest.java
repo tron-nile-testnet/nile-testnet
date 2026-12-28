@@ -51,9 +51,12 @@ public class BlockRangeLimitServletTest extends BaseTest {
     chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(5_000_000L);
     Assert.assertEquals(40, wallet.getBlockRangeLimit());
     Assert.assertTrue(limitNext(0, 40).contains("block"));
-    Assert.assertEquals("{}", limitNext(0, 41));
+    Assert.assertEquals(overLimit(40), limitNext(0, 41));
+    Assert.assertEquals(overLimit(40), limitNext(0, 101));
+    Assert.assertEquals("{}", limitNext(1, 1));
     Assert.assertTrue(latestNum(39).contains("block"));
-    Assert.assertEquals("{}", latestNum(40));
+    Assert.assertEquals(overLimit(39), latestNum(40));
+    Assert.assertEquals("{}", latestNum(0));
 
     chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(MAX_BLOCK_SIZE_LIMIT);
     Assert.assertEquals(10, wallet.getBlockRangeLimit());
@@ -62,7 +65,11 @@ public class BlockRangeLimitServletTest extends BaseTest {
     chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(BLOCK_SIZE);
     Assert.assertEquals(10, wallet.getBlockRangeLimit());
     Assert.assertTrue(limitNext(0, 10).contains("block"));
-    Assert.assertEquals("{}", limitNext(0, 11));
+    Assert.assertEquals(overLimit(10), limitNext(0, 11));
+  }
+
+  private static String overLimit(long max) {
+    return "{\"Error\":\"at most " + max + " blocks per call with existing max block size\"}";
   }
 
   private String limitNext(long startNum, long endNum) throws UnsupportedEncodingException {

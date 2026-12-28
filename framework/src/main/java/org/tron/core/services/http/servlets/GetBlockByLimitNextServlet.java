@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import org.tron.api.GrpcAPI.BlockLimit;
 import org.tron.api.GrpcAPI.BlockList;
 import org.tron.core.Wallet;
+import org.tron.core.exception.BadItemException;
 import org.tron.core.services.http.HttpApi;
 import org.tron.core.services.http.HttpApi.Access;
 import org.tron.core.services.http.HttpApi.Surface;
@@ -44,7 +45,8 @@ public class GetBlockByLimitNextServlet extends RateLimiterServlet {
 
   private void fillResponse(boolean visible, long startNum, long endNum,
       HttpServletResponse response)
-      throws IOException {
+      throws IOException, BadItemException {
+    wallet.checkBlockRange(endNum - startNum, wallet.getBlockRangeLimit());
     if (endNum > 0 && endNum > startNum && endNum - startNum <= wallet.getBlockRangeLimit()) {
       BlockList reply = wallet.getBlocksByLimitNext(startNum, endNum - startNum);
       if (reply != null) {

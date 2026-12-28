@@ -2120,6 +2120,14 @@ public class Wallet {
     return scaleByHistoryHighestMaxBlockSize(BLOCK_RANGE_LIMIT);
   }
 
+  /** Fails a range over the limit once the block size limit has been raised. */
+  public void checkBlockRange(long blocks, long max) throws BadItemException {
+    if (blocks > max && getBlockRangeLimit() < BLOCK_RANGE_LIMIT) {
+      throw new BadItemException(
+          "at most " + max + " blocks per call with existing max block size");
+    }
+  }
+
   /**
    * Most blocks one shielded note scan may cover; fewer as the highest block size limit grows,
    * since a scan holds all its blocks in memory at once.

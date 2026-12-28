@@ -298,6 +298,19 @@ public class RpcApiService extends RpcService {
     return false;
   }
 
+  private boolean rejectIfOverBlockRange(
+      StreamObserver<?> responseObserver, long blocks, long max) {
+    try {
+      wallet.checkBlockRange(blocks, max);
+    } catch (BadItemException e) {
+      responseObserver.onError(Status.INVALID_ARGUMENT
+          .withDescription(e.getMessage())
+          .asRuntimeException());
+      return true;
+    }
+    return false;
+  }
+
   /**
    * DatabaseApi.
    */
@@ -1373,6 +1386,10 @@ public class RpcApiService extends RpcService {
       long startNum = request.getStartNum();
       long endNum = request.getEndNum();
 
+      if (rejectIfOverBlockRange(responseObserver, endNum - startNum,
+          wallet.getBlockRangeLimit())) {
+        return;
+      }
       if (endNum > 0 && endNum > startNum && endNum - startNum <= wallet.getBlockRangeLimit()) {
         responseObserver.onNext(wallet.getBlocksByLimitNext(startNum, endNum - startNum));
       } else {
@@ -1387,6 +1404,10 @@ public class RpcApiService extends RpcService {
       long startNum = request.getStartNum();
       long endNum = request.getEndNum();
 
+      if (rejectIfOverBlockRange(responseObserver, endNum - startNum,
+          wallet.getBlockRangeLimit())) {
+        return;
+      }
       if (endNum > 0 && endNum > startNum && endNum - startNum <= wallet.getBlockRangeLimit()) {
         responseObserver
             .onNext(blockList2Extention(wallet.getBlocksByLimitNext(startNum, endNum - startNum)));
@@ -1401,6 +1422,9 @@ public class RpcApiService extends RpcService {
         StreamObserver<BlockList> responseObserver) {
       long getNum = request.getNum();
 
+      if (rejectIfOverBlockRange(responseObserver, getNum, wallet.getBlockRangeLimit() - 1)) {
+        return;
+      }
       if (getNum > 0 && getNum < wallet.getBlockRangeLimit()) {
         responseObserver.onNext(wallet.getBlockByLatestNum(getNum));
       } else {
@@ -1414,6 +1438,9 @@ public class RpcApiService extends RpcService {
         StreamObserver<BlockListExtention> responseObserver) {
       long getNum = request.getNum();
 
+      if (rejectIfOverBlockRange(responseObserver, getNum, wallet.getBlockRangeLimit() - 1)) {
+        return;
+      }
       if (getNum > 0 && getNum < wallet.getBlockRangeLimit()) {
         responseObserver.onNext(blockList2Extention(wallet.getBlockByLatestNum(getNum)));
       } else {
