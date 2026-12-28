@@ -205,7 +205,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
   }
 
   @Test
-  public void mlDsa65HonorsForkAndTvmGateInMixedPermission() {
+  public void mlDsa65HonorsForkAndProposalInMixedPermission() {
     MLDSA44 first = new MLDSA44();
     MLDSA65 second = new MLDSA65();
     ECKey owner = new ECKey();
@@ -236,7 +236,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
       Assert.assertArrayEquals(DataWord.ZERO().getData(), disabled.getRight());
       Assert.assertEquals(4800L, contract.getEnergyForData(input));
 
-      snapshot.allowTvmMlDsa65 = true;
+      snapshot.allowMlDsa65 = true;
       Assert.assertEquals(7200L, contract.getEnergyForData(input));
       Assert.assertArrayEquals(DataWord.ONE().getData(), contract.execute(input).getRight());
     } finally {

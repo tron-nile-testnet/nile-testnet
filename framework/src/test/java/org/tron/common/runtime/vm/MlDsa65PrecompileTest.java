@@ -26,18 +26,18 @@ public class MlDsa65PrecompileTest {
     VMConfig.clearLocalSnapshot();
   }
 
-  private void setTvmEnabled(boolean enabled) {
+  private void setMlDsa65Enabled(boolean enabled) {
     VMConfig.Snapshot snapshot = new VMConfig.Snapshot();
-    snapshot.allowTvmMlDsa65 = enabled;
+    snapshot.allowMlDsa65 = enabled;
     VMConfig.setLocalSnapshot(snapshot);
   }
 
   @Test
   public void singleChecksProposalWireLayoutAndPrice() {
-    setTvmEnabled(false);
+    setMlDsa65Enabled(false);
     assertNull(PrecompiledContracts.getContractForAddress(SINGLE));
     assertNull(PrecompiledContracts.getContractForAddress(BATCH));
-    setTvmEnabled(true);
+    setMlDsa65Enabled(true);
     PrecompiledContract contract = PrecompiledContracts.getContractForAddress(SINGLE);
     MLDSA65 key = new MLDSA65();
     byte[] msg = new byte[32];
@@ -53,7 +53,7 @@ public class MlDsa65PrecompileTest {
 
   @Test
   public void dedicatedPrecompilesRejectMlDsa44Signatures() {
-    setTvmEnabled(true);
+    setMlDsa65Enabled(true);
     MLDSA44 key = new MLDSA44();
     byte[] msg = new byte[32];
     byte[] sig = key.sign(msg);
@@ -75,7 +75,7 @@ public class MlDsa65PrecompileTest {
 
   @Test
   public void batchVerifiesEachEntryAndChargesForBoth() {
-    setTvmEnabled(true);
+    setMlDsa65Enabled(true);
     PrecompiledContract contract = PrecompiledContracts.getOptimizedContractForConstant(
         PrecompiledContracts.getContractForAddress(BATCH));
     MLDSA65 key = new MLDSA65();

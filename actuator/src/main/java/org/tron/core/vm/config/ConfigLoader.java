@@ -1,7 +1,6 @@
 package org.tron.core.vm.config;
 
 import static org.tron.core.capsule.ReceiptCapsule.checkForEnergyLimit;
-import static org.tron.core.store.DynamicPropertiesStore.allowPqTvm;
 
 import lombok.extern.slf4j.Slf4j;
 import org.tron.common.parameter.CommonParameter;
@@ -53,7 +52,7 @@ public class ConfigLoader {
         snapshot.allowHardenResourceCalculation = ds.getAllowHardenResourceCalculation() == 1;
         snapshot.allowFnDsa512 = ds.getAllowFnDsa512() == 1;
         snapshot.allowMlDsa44 = ds.getAllowMlDsa44() == 1;
-        snapshot.allowTvmMlDsa65 = allowPqTvm(ds.getAllowMlDsa65());
+        snapshot.allowMlDsa65 = ds.allowMlDsa65();
         snapshot.allowStrictEcdsaValidation = ds.getAllowStrictEcdsaValidation() == 1;
         snapshot.allowOptimizeTvmStorageKey = ds.allowOptimizeTvmStorageKey();
         snapshot.allowTvmVotePowerOptimization = ds.getAllowTvmVotePowerOptimization() == 1;

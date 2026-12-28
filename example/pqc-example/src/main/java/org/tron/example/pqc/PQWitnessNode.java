@@ -26,7 +26,6 @@ import org.tron.core.config.DefaultConfig;
 import org.tron.core.config.args.Args;
 import org.tron.core.consensus.ConsensusService;
 import org.tron.core.db.Manager;
-import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.protos.Protocol.Account;
 import org.tron.protos.Protocol.AccountType;
 import org.tron.protos.Protocol.Key;
@@ -197,7 +196,7 @@ public class PQWitnessNode {
     // them are accepted by the verifier.
     for (PQScheme scheme : PQSchemeRegistry.registeredSchemes()) {
       if (scheme == PQScheme.ML_DSA_65) {
-        db.getDynamicPropertiesStore().saveAllowMlDsa65(DynamicPropertiesStore.PQ_BOTH);
+        db.getDynamicPropertiesStore().saveAllowMlDsa65(1L);
       } else if (scheme == PQScheme.ML_DSA_44) {
         db.getDynamicPropertiesStore().saveAllowMlDsa44(1L);
       } else if (scheme == PQScheme.FN_DSA_512) {

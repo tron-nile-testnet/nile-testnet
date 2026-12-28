@@ -1053,7 +1053,6 @@ public class ProposalUtilTest extends BaseTest {
     Assert.assertEquals(42, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(Parameter.ChainConstant.BLOCK_VERSION,
         ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue());
-    Assert.assertEquals(1004L, ProposalType.ALLOW_ML_DSA_65.getCode());
   }
 
   @Test
@@ -1176,15 +1175,14 @@ public class ProposalUtilTest extends BaseTest {
   }
 
   @Test
-  public void mlDsa65ProposalRequiresPq2AndSupportsFourModes() throws Exception {
+  public void mlDsa65ProposalRequiresPq2AndTogglesNativeAndTvmTogether() throws Exception {
     ForkController fork = Mockito.mock(ForkController.class);
     long code = ProposalType.ALLOW_ML_DSA_65.getCode();
-    for (long value : new long[]{1, 2, 3}) {
-      assertThrows(ContractValidateException.class,
-          () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, value));
-    }
+    assertEquals(1004L, code);
+    assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, 1));
     Mockito.when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)).thenReturn(true);
-    for (long invalid : new long[]{-1, 4, Long.MAX_VALUE}) {
+    for (long invalid : new long[]{-1, 2, 3, Long.MAX_VALUE}) {
       assertThrows(ContractValidateException.class,
           () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, invalid));
     }
@@ -1192,14 +1190,14 @@ public class ProposalUtilTest extends BaseTest {
     boolean disabled = ConfigLoader.disable;
     ConfigLoader.disable = false;
     try {
-      assertMlDsa65State(false, false);
-      for (long value : new long[]{1, 2, 3, 0}) {
+      assertMlDsa65State(false);
+      for (long value : new long[]{1, 0}) {
         ProposalUtil.validator(dynamicPropertiesStore, fork, code, value);
         ProposalCapsule proposal = new ProposalCapsule(Protocol.Proposal.newBuilder()
             .putParameters(code, value).build());
         Assert.assertTrue(ProposalService.process(dbManager, proposal));
         assertEquals(value, dynamicPropertiesStore.getAllowMlDsa65());
-        assertMlDsa65State(value == 1 || value == 2, value == 1 || value == 3);
+        assertMlDsa65State(value == 1);
         assertThrows(ContractValidateException.class,
             () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, value));
       }
@@ -1210,12 +1208,12 @@ public class ProposalUtilTest extends BaseTest {
     }
   }
 
-  private void assertMlDsa65State(boolean nativeEnabled, boolean tvmEnabled) {
-    assertEquals(nativeEnabled, dynamicPropertiesStore.isPqSchemeAllowed(
+  private void assertMlDsa65State(boolean enabled) {
+    assertEquals(enabled, dynamicPropertiesStore.isPqSchemeAllowed(
         Protocol.PQScheme.ML_DSA_65));
     ConfigLoader.load(StoreFactory.getInstance(), true);
     for (int address : new int[]{0x0200001a, 0x0200001d, 0x0200001e}) {
-      assertEquals(tvmEnabled, PrecompiledContracts.getContractForAddress(
+      assertEquals(enabled, PrecompiledContracts.getContractForAddress(
           new DataWord(address)) != null);
     }
   }

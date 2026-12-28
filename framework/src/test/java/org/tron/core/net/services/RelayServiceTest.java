@@ -599,15 +599,14 @@ public class RelayServiceTest extends BaseTest {
       // Relay admission is independent of the proposal. Replays remain invalid.
       Assert.assertTrue(service.checkHelloMessage(received, channel));
       Assert.assertFalse(service.checkHelloMessage(received, channel));
-      for (long mode = 1; mode <= 3; mode++) {
-        setAllow.accept(mode);
-        long timestamp = base.getTimestamp() + mode;
-        byte[] hash = Sha256Hash.of(ByteArray.fromLong(timestamp)).getBytes();
-        helloMessage.setHelloMessage(base.toBuilder().setTimestamp(timestamp)
-            .setPqAuthSig(pqAuthSig.toBuilder()
-                .setSignature(ByteString.copyFrom(pqKeypair.sign(hash)))).build());
-        Assert.assertTrue("mode " + mode, service.checkHelloMessage(helloMessage, channel));
-      }
+
+      setAllow.accept(1L);
+      long timestamp = base.getTimestamp() + 1;
+      byte[] hash = Sha256Hash.of(ByteArray.fromLong(timestamp)).getBytes();
+      helloMessage.setHelloMessage(base.toBuilder().setTimestamp(timestamp)
+          .setPqAuthSig(pqAuthSig.toBuilder()
+              .setSignature(ByteString.copyFrom(pqKeypair.sign(hash)))).build());
+      Assert.assertTrue(service.checkHelloMessage(helloMessage, channel));
     } finally {
       Args.getInstance().fastForward = previousFastForward;
       ReflectUtils.setFieldValue(tronNetService, "p2pConfig", previousConfig);

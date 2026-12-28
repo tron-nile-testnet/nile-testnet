@@ -1235,7 +1235,7 @@ public class TransactionCapsuleTest extends BaseTest {
   }
 
   @Test
-  public void mlDsa65TransferRechecksNativeModeAfterVerification() throws Exception {
+  public void mlDsa65TransferRequiresMlDsa65Proposal() throws Exception {
     MLDSA65 key = new MLDSA65();
     putAccountWithPQPermission(PQ_OWNER_HEX, key.getPublicKey(), key.getScheme());
     Transaction tx = buildTransferTx(PQ_OWNER_HEX, 0);
@@ -1246,23 +1246,12 @@ public class TransactionCapsuleTest extends BaseTest {
     DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
     long previous = store.getAllowMlDsa65();
     try {
-      for (long mode : new long[]{0, 3}) {
-        store.saveAllowMlDsa65(mode);
-        Assert.assertThrows(ValidateSignatureException.class,
-            () -> signed.validateSignature(dbManager.getAccountStore(), store));
-      }
-      for (long mode : new long[]{1, 2}) {
-        store.saveAllowMlDsa65(mode);
-        TransactionCapsule cached = new TransactionCapsule(signed.getInstance());
-        Assert.assertTrue(cached.validateSignature(dbManager.getAccountStore(), store));
-        for (long disabled : new long[]{0, 3}) {
-          store.saveAllowMlDsa65(disabled);
-          Assert.assertThrows(ValidateSignatureException.class,
-              () -> cached.validateSignature(dbManager.getAccountStore(), store));
-          Assert.assertThrows(ValidateSignatureException.class,
-              () -> cached.validatePubSignature(dbManager.getAccountStore(), store));
-        }
-      }
+      store.saveAllowMlDsa65(0L);
+      Assert.assertThrows(ValidateSignatureException.class,
+          () -> signed.validateSignature(dbManager.getAccountStore(), store));
+
+      store.saveAllowMlDsa65(1L);
+      Assert.assertTrue(signed.validateSignature(dbManager.getAccountStore(), store));
     } finally {
       store.saveAllowMlDsa65(previous);
     }
