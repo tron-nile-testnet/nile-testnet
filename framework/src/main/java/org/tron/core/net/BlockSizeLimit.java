@@ -24,6 +24,10 @@ public final class BlockSizeLimit {
   // Fetch timeout for block sizes between 2 MB and 10 MB.
   private static final long RAISED_FETCH_BLOCK_TIMEOUT = 400;
 
+  // Fetch timeout for block sizes above 10 MB: two round trips of about 225 ms plus the transfer.
+  private static final long LARGE_FETCH_BLOCK_TIMEOUT = 600;
+  private static final long LARGE_BLOCK_SIZE = 10_000_000;
+
   private BlockSizeLimit() {
   }
 
@@ -57,13 +61,17 @@ public final class BlockSizeLimit {
   }
 
   /**
-   * Fetch timeout for an advertised block: the configured value at BLOCK_SIZE, and at least
-   * 400 ms above it.
+   * Fetch timeout for an advertised block: the configured value at BLOCK_SIZE, at least 400 ms
+   * above it, and at least 600 ms above 10 MB.
    */
   public static long getFetchBlockTimeout() {
     long configured = CommonParameter.getInstance().fetchBlockTimeout;
-    return getHistoryMaxBlockSize() <= BLOCK_SIZE
-        ? configured : StrictMathWrapper.max(configured, RAISED_FETCH_BLOCK_TIMEOUT);
+    long blockSize = getHistoryMaxBlockSize();
+    if (blockSize <= BLOCK_SIZE) {
+      return configured;
+    }
+    return StrictMathWrapper.max(configured, blockSize <= LARGE_BLOCK_SIZE
+        ? RAISED_FETCH_BLOCK_TIMEOUT : LARGE_FETCH_BLOCK_TIMEOUT);
   }
 
   /**

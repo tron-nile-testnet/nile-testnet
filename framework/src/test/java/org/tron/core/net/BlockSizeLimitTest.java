@@ -48,7 +48,20 @@ public class BlockSizeLimitTest {
     assertEquals(50, BlockSizeLimit.getMaxPendingBlocks(500));
     // The smallest configurable sync cache, 50 blocks, still covers five.
     assertEquals(5, BlockSizeLimit.getMaxPendingBlocks(50));
+    assertEquals(600, fetchBlockTimeout(200));
+  }
+
+  @Test
+  public void fetchTimeoutRisesAgainAboveTenMegabytes() {
+    blockSizeLimit.set(10_000_000);
     assertEquals(400, fetchBlockTimeout(200));
+    assertEquals(500, fetchBlockTimeout(500));
+
+    blockSizeLimit.set(10_000_001);
+    assertEquals(600, fetchBlockTimeout(200));
+    assertEquals(600, fetchBlockTimeout(500));
+    // A configured value above 600 ms is kept.
+    assertEquals(1_000, fetchBlockTimeout(1_000));
   }
 
   private static long fetchBlockTimeout(int configured) {
