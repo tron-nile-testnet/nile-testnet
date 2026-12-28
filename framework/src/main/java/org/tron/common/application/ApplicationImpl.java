@@ -8,7 +8,6 @@ import org.tron.core.ChainBaseManager;
 import org.tron.core.config.args.Args;
 import org.tron.core.consensus.ConsensusService;
 import org.tron.core.db.Manager;
-import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.TronNetService;
 import org.tron.core.services.event.EventService;
 import org.tron.core.services.jsonrpc.TronJsonRpcImpl;
@@ -48,7 +47,6 @@ public class ApplicationImpl implements Application {
    * start up the app.
    */
   public void startup() {
-    BlockSizeLimit.checkJsonRpcMaxResponseSize();
     this.startServices();
     eventService.init();
     consensusService.start();

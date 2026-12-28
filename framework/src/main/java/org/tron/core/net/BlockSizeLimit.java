@@ -7,7 +7,6 @@ import static org.tron.core.config.Parameter.NetConstants.MAX_BLOCK_FETCH_PER_PE
 import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.core.ChainBaseManager;
-import org.tron.core.exception.TronError;
 import org.tron.p2p.base.Parameter;
 
 /**
@@ -73,28 +72,6 @@ public final class BlockSizeLimit {
     }
     return StrictMathWrapper.max(configured, blockSize <= LARGE_BLOCK_SIZE
         ? RAISED_FETCH_BLOCK_TIMEOUT : LARGE_FETCH_BLOCK_TIMEOUT);
-  }
-
-  /**
-   * Fails startup if JSON-RPC cannot return a full block: once the block size limit is raised,
-   * node.jsonrpc.maxResponseSize must be at least 2.5 times it, since a block with full
-   * transactions takes about 2.1 times its size in JSON. Zero or less means no limit.
-   */
-  public static void checkJsonRpcMaxResponseSize() {
-    CommonParameter parameter = CommonParameter.getInstance();
-    int configured = parameter.getJsonRpcMaxResponseSize();
-    boolean enabled = !parameter.isSolidityNode() && (parameter.isJsonRpcHttpFullNodeEnable()
-        || parameter.isJsonRpcHttpSolidityNodeEnable() || parameter.isJsonRpcHttpPBFTNodeEnable());
-    if (!enabled || configured <= 0) {
-      return;
-    }
-    long blockSize = getHistoryMaxBlockSize();
-    long required = blockSize * 5 / 2;
-    if (blockSize > BLOCK_SIZE && configured < required) {
-      throw new TronError("node.jsonrpc.maxResponseSize is " + configured + ", but MAX_BLOCK_SIZE "
-          + "has been raised to " + blockSize + "; set it to at least " + required,
-          TronError.ErrCode.PARAMETER_INIT);
-    }
   }
 
   /**
