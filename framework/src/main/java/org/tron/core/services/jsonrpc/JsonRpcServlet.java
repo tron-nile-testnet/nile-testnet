@@ -10,7 +10,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Utf8;
-import com.google.common.collect.ImmutableSet;
 import com.google.common.primitives.Bytes;
 import com.googlecode.jsonrpc4j.ErrorResolver.JsonError;
 import com.googlecode.jsonrpc4j.JsonRpcInterceptor;
@@ -32,7 +31,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.parameter.CommonParameter;
-import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.services.filter.BufferedResponseWrapper;
 import org.tron.core.services.http.servlets.RateLimiterServlet;
 
@@ -44,8 +42,6 @@ public class JsonRpcServlet extends RateLimiterServlet {
   private static final ObjectMapper OUTBOUND_MAPPER = new ObjectMapper();
   private static final ObjectReader REQUEST_READER =
       MAPPER.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-  private static final Set<String> BLOCK_QUERY_METHODS =
-      ImmutableSet.of("eth_getBlockByNumber", "eth_getBlockByHash");
 
   private enum JsonRpcError {
     PARSE_ERROR(-32700),
@@ -163,19 +159,8 @@ public class JsonRpcServlet extends RateLimiterServlet {
     if (isBatch) {
       handleBatch(resp, rootNode, maxResponseSize);
     } else {
-      handleSingle(resp, rootNode, body, singleResponseLimit(rootNode));
+      handleSingle(resp, rootNode, body, maxResponseSize);
     }
-  }
-
-  /**
-   * A single block query returns a whole block, so it gets the block query response limit;
-   * other requests and batches keep the configured limit.
-   */
-  private static int singleResponseLimit(JsonNode request) {
-    int maxResponseSize = CommonParameter.getInstance().getJsonRpcMaxResponseSize();
-    JsonNode method = request.get("method");
-    return method != null && BLOCK_QUERY_METHODS.contains(method.asText())
-        ? BlockSizeLimit.getBlockQueryResponseLimit(maxResponseSize) : maxResponseSize;
   }
 
   private void handleSingle(HttpServletResponse resp, JsonNode rootNode, byte[] body,

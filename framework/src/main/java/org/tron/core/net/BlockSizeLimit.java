@@ -7,6 +7,7 @@ import static org.tron.core.config.Parameter.NetConstants.MAX_BLOCK_FETCH_PER_PE
 import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.core.ChainBaseManager;
+import org.tron.core.exception.TronError;
 import org.tron.p2p.base.Parameter;
 
 /**
@@ -75,18 +76,25 @@ public final class BlockSizeLimit {
   }
 
   /**
-   * JSON-RPC response limit for a block query. At BLOCK_SIZE it is the configured limit; above
-   * BLOCK_SIZE it is at least 2.5 times the block size limit, since a block with full
-   * transactions takes about 2.1 times its size in JSON (signatures, public keys and call data
-   * are hex-encoded). A configured limit of zero or less means no limit and is kept.
+   * Fails startup if JSON-RPC cannot return a full block: once the block size limit is raised,
+   * node.jsonrpc.maxResponseSize must be at least 2.5 times it, since a block with full
+   * transactions takes about 2.1 times its size in JSON. Zero or less means no limit.
    */
-  public static int getBlockQueryResponseLimit(int configured) {
-    long blockSize = getHistoryMaxBlockSize();
-    if (configured <= 0 || blockSize <= BLOCK_SIZE) {
-      return configured;
+  public static void checkJsonRpcMaxResponseSize() {
+    CommonParameter parameter = CommonParameter.getInstance();
+    int configured = parameter.getJsonRpcMaxResponseSize();
+    boolean enabled = !parameter.isSolidityNode() && (parameter.isJsonRpcHttpFullNodeEnable()
+        || parameter.isJsonRpcHttpSolidityNodeEnable() || parameter.isJsonRpcHttpPBFTNodeEnable());
+    if (!enabled || configured <= 0) {
+      return;
     }
-    return (int) StrictMathWrapper.min(Integer.MAX_VALUE,
-        StrictMathWrapper.max(configured, blockSize * 5 / 2));
+    long blockSize = getHistoryMaxBlockSize();
+    long required = blockSize * 5 / 2;
+    if (blockSize > BLOCK_SIZE && configured < required) {
+      throw new TronError("node.jsonrpc.maxResponseSize is " + configured + ", but MAX_BLOCK_SIZE "
+          + "has been raised to " + blockSize + "; set it to at least " + required,
+          TronError.ErrCode.PARAMETER_INIT);
+    }
   }
 
   /**
