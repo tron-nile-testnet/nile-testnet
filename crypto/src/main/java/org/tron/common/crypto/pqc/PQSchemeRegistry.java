@@ -5,6 +5,7 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.Set;
 import lombok.AllArgsConstructor;
+import org.bouncycastle.util.Arrays;
 import org.tron.common.crypto.Hash;
 import org.tron.common.utils.DecodeUtil;
 import org.tron.protos.Protocol.PQScheme;
@@ -319,8 +320,8 @@ public final class PQSchemeRegistry {
   }
 
   /**
-   * Scheme-dispatched fingerprint hash of a PQ public key. Returns the full
-   * digest; callers truncate to 20 bytes when deriving the address suffix.
+   * Hash {@code uint8(scheme) ‖ public_key} for address derivation. Nile's existing
+   * FN-DSA-512 addresses retain their original untagged public-key hash.
    */
   public static byte[] deriveHash(PQScheme scheme, byte[] publicKey) {
     SchemeInfo info = require(scheme);
@@ -329,7 +330,14 @@ public final class PQSchemeRegistry {
           "invalid public key length for " + scheme + ": "
               + (publicKey == null ? -1 : publicKey.length));
     }
-    return info.hash.digest(publicKey);
+    if (scheme == PQScheme.FN_DSA_512) {
+      return info.hash.digest(publicKey);
+    }
+    int tag = scheme.getNumber();
+    if (tag <= 0 || tag > 0xff) {
+      throw new IllegalArgumentException("invalid PQ address scheme tag: " + tag);
+    }
+    return info.hash.digest(Arrays.prepend(publicKey, (byte) tag));
   }
 
   /**

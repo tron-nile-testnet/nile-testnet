@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.Set;
 import org.junit.Test;
 import org.tron.common.crypto.Hash;
+import org.tron.common.utils.StringUtil;
 import org.tron.protos.Protocol.PQScheme;
 
 /**
@@ -127,17 +128,26 @@ public class MLDSA44KatTest {
   }
 
   @Test
-  public void addressIsExactly0x41PlusKeccak256RightmostBytesOfPublicKey() {
+  public void addressUsesSingleByteSchemePrefix() {
     for (KatVector v : VECTORS) {
       MLDSA44 k = new MLDSA44(v.seed);
       byte[] pk = k.getPublicKey();
-      byte[] hash = Hash.sha3(pk);
+      byte[] hash = Hash.sha3(new byte[]{0x02}, pk);
       byte[] expected = new byte[21];
       expected[0] = 0x41;
       System.arraycopy(hash, hash.length - 20, expected, 1, 20);
-      assertArrayEquals(v.label + ": address must be 0x41 ‖ Keccak-256(pk)[12..32]",
+      assertArrayEquals(v.label + ": address must be 0x41 ‖ Keccak-256(0x02 ‖ pk)[12..32]",
           expected, k.getAddress());
     }
+  }
+
+  @Test
+  public void zeroSeedAddressVector() {
+    MLDSA44 key = new MLDSA44(seedFilled(0));
+    assertEquals("0113e7ee924d32bee33d79d1ebc52357536c518580dda172bf82b27f37d97de2",
+        hex(PQSchemeRegistry.deriveHash(PQScheme.ML_DSA_44, key.getPublicKey())));
+    assertEquals("41ebc52357536c518580dda172bf82b27f37d97de2", hex(key.getAddress()));
+    assertEquals("TXTqxXkoctQUAwRRDd8rsZdRH2av3s9dgh", StringUtil.encode58Check(key.getAddress()));
   }
 
   @Test

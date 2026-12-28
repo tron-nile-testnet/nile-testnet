@@ -33,6 +33,7 @@ import org.slf4j.LoggerFactory;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
 import org.tron.common.crypto.ECKey;
+import org.tron.common.crypto.Hash;
 import org.tron.common.crypto.pqc.FNDSA512;
 import org.tron.common.crypto.pqc.MLDSA44;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
@@ -956,6 +957,32 @@ public class TransactionCapsuleTest extends BaseTest {
     } catch (PermissionException e) {
       Assert.assertTrue(e.getMessage().contains("not contained of permission"));
     }
+  }
+
+  @Test
+  public void mlDsaPermissionRequiresSchemePrefixedAddress() throws Exception {
+    DynamicPropertiesStore store = Mockito.mock(DynamicPropertiesStore.class);
+    Mockito.when(store.isPqSchemeAllowed(PQScheme.ML_DSA_44)).thenReturn(true);
+    MLDSA44 key = new MLDSA44();
+    Transaction tx = buildTransferTx(PQ_OWNER_HEX, 0);
+    Transaction signed = tx.toBuilder()
+        .addPqAuthSig(PQAuthSig.newBuilder()
+            .setScheme(PQScheme.ML_DSA_44)
+            .setPublicKey(ByteString.copyFrom(key.getPublicKey()))
+            .setSignature(ByteString.copyFrom(key.sign(txId(tx)))))
+        .build();
+    ByteString untagged = ByteString.copyFrom(Hash.sha3omit12(key.getPublicKey()));
+    ByteString tagged = ByteString.copyFrom(key.getAddress());
+    Permission.Builder permission = Permission.newBuilder().setThreshold(1)
+        .addKeys(Key.newBuilder().setAddress(untagged).setWeight(1));
+    List<ByteString> approved = new ArrayList<>();
+    Assert.assertThrows(PermissionException.class, () -> TransactionCapsule
+        .validatePQSignatureGetWeight(signed, permission.build(), store, approved));
+    Assert.assertTrue(approved.isEmpty());
+    permission.getKeysBuilder(0).setAddress(tagged);
+    Assert.assertEquals(1L, TransactionCapsule.validatePQSignatureGetWeight(
+        signed, permission.build(), store, approved));
+    Assert.assertEquals(Arrays.asList(tagged), approved);
   }
 
   @Test
