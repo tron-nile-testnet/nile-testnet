@@ -198,7 +198,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
         Collections.singletonList(Hex.toHexString(signature)),
         Collections.singletonList(Hex.toHexString(key.getPublicKey())));
     VMConfig.initAllowMlDsa44(0);
-    VMConfig.initAllowTvmSlhDsa(false);
+    VMConfig.initAllowSlhDsa(0L);
     try (MockedStatic<ForkController> forks = Mockito.mockStatic(ForkController.class)) {
       ForkController fork = Mockito.mock(ForkController.class);
       forks.when(ForkController::instance).thenReturn(fork);
@@ -210,15 +210,15 @@ public class ValidateMultiPQSigTest extends BaseTest {
       assertSubcall(input, DataWord.ONE(), DataWord.ZERO().getData(), 2400);
 
       VMConfig.initAllowFnDsa512(0);
-      VMConfig.initAllowTvmSlhDsa(true);
+      VMConfig.initAllowSlhDsa(1L);
       Assert.assertEquals(24_000, contract.getEnergyForData(input));
       assertSubcall(input, DataWord.ONE(), DataWord.ONE().getData(), 24_000);
 
       VMConfig.initAllowFnDsa512(1);
-      VMConfig.initAllowTvmSlhDsa(false);
+      VMConfig.initAllowSlhDsa(0L);
       assertSubcall(input, DataWord.ONE(), DataWord.ZERO().getData(), 2400);
     } finally {
-      VMConfig.initAllowTvmSlhDsa(false);
+      VMConfig.initAllowSlhDsa(0L);
     }
   }
 
@@ -254,7 +254,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
         1, Collections.singletonList(key.getAddress()), Collections.singletonList(1));
     byte[] data = Sha256Hash.hash(longData);
     byte[] signature = key.sign(computeHash(owner.getAddress(), 2, data));
-    VMConfig.initAllowTvmSlhDsa(true);
+    VMConfig.initAllowSlhDsa(1L);
     try {
       byte[] input = encodeInput(owner.getAddress(), 2, data, Collections.emptyList(),
           Collections.singletonList(key.getScheme().getNumber()),
@@ -262,7 +262,7 @@ public class ValidateMultiPQSigTest extends BaseTest {
           Collections.singletonList(Hex.toHexString(key.getPublicKey())));
       assertSubcall(input, DataWord.ZERO(), ByteUtil.EMPTY_BYTE_ARRAY, 50_000);
     } finally {
-      VMConfig.initAllowTvmSlhDsa(false);
+      VMConfig.initAllowSlhDsa(0L);
     }
   }
 

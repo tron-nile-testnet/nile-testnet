@@ -1124,30 +1124,28 @@ public class ProposalUtilTest extends BaseTest {
   }
 
   @Test
-  public void slhProposalRequiresPq2AndSupportsFourModes() throws Exception {
+  public void slhProposalRequiresPq2AndTogglesNativeAndTvmTogether() throws Exception {
     ForkController fork = Mockito.mock(ForkController.class);
     long code = ProposalType.ALLOW_SLH_DSA.getCode();
     assertEquals(1002L, code);
-    for (long value : new long[]{1, 2, 3}) {
-      assertThrows(ContractValidateException.class,
-          () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, value));
-    }
+    assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, 1));
     Mockito.when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)).thenReturn(true);
-    for (long invalid : new long[]{-1, 4, Long.MAX_VALUE}) {
+    for (long invalid : new long[]{-1, 2, 3, Long.MAX_VALUE}) {
       assertThrows(ContractValidateException.class,
           () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, invalid));
     }
     boolean disabled = ConfigLoader.disable;
     ConfigLoader.disable = false;
     try {
-      assertSlhState(false, false);
-      for (long value : new long[]{1, 2, 3, 0}) {
+      assertSlhState(false);
+      for (long value : new long[]{1, 0}) {
         ProposalUtil.validator(dynamicPropertiesStore, fork, code, value);
         ProposalCapsule proposal = new ProposalCapsule(Protocol.Proposal.newBuilder()
             .putParameters(code, value).build());
         Assert.assertTrue(ProposalService.process(dbManager, proposal));
         assertEquals(value, dynamicPropertiesStore.getAllowSlhDsa());
-        assertSlhState(value == 1 || value == 2, value == 1 || value == 3);
+        assertSlhState(value == 1);
         assertThrows(ContractValidateException.class,
             () -> ProposalUtil.validator(dynamicPropertiesStore, fork, code, value));
       }
@@ -1157,14 +1155,14 @@ public class ProposalUtilTest extends BaseTest {
     }
   }
 
-  private void assertSlhState(boolean nativeEnabled, boolean tvmEnabled) {
-    assertEquals(nativeEnabled, dynamicPropertiesStore.isPqSchemeAllowed(
+  private void assertSlhState(boolean enabled) {
+    assertEquals(enabled, dynamicPropertiesStore.isPqSchemeAllowed(
         Protocol.PQScheme.SLH_DSA_SHA2_128S));
-    assertEquals(nativeEnabled, dynamicPropertiesStore.isPqSchemeAllowed(
+    assertEquals(enabled, dynamicPropertiesStore.isPqSchemeAllowed(
         Protocol.PQScheme.SLH_DSA_SHA2_128F));
     ConfigLoader.load(StoreFactory.getInstance(), false);
     for (int address : new int[]{0x0200001a, 0x0200001b, 0x0200001c}) {
-      assertEquals(tvmEnabled, PrecompiledContracts.getContractForAddress(
+      assertEquals(enabled, PrecompiledContracts.getContractForAddress(
           new DataWord(address)) != null);
     }
   }

@@ -359,7 +359,7 @@ public class PrecompiledContracts {
     }
 
     // ValidateMultiPQSig checks each entry against its scheme's TVM flag.
-    if (VMConfig.allowFnDsa512() || VMConfig.allowMlDsa44() || VMConfig.allowTvmSlhDsa()) {
+    if (VMConfig.allowFnDsa512() || VMConfig.allowMlDsa44() || VMConfig.allowSlhDsa()) {
       if (address.equals(validateMultiPqSigAddr)) {
         return validateMultiPqSig;
       }
@@ -376,7 +376,7 @@ public class PrecompiledContracts {
       }
     }
 
-    if (VMConfig.allowTvmSlhDsa()) {
+    if (VMConfig.allowSlhDsa()) {
       if (address.equals(verifySlhDsaAddr)) {
         return verifySlhDsa;
       }

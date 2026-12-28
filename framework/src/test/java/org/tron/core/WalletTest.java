@@ -1165,15 +1165,15 @@ public class WalletTest extends BaseTest {
   }
 
   @Test
-  public void testSlhDsaChainParameterReturnsMode() {
+  public void testSlhDsaChainParameterReturnsSingleFlag() {
     DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
     long previous = store.getAllowSlhDsa();
     try {
-      for (long mode : new long[]{0, 1, 2, 3}) {
-        store.saveAllowSlhDsa(mode);
+      for (long value : new long[]{0, 1}) {
+        store.saveAllowSlhDsa(value);
         Protocol.ChainParameters params = wallet.getChainParameters();
         Assert.assertTrue(params.getChainParameterList().stream().anyMatch(
-            p -> "getAllowSlhDsa".equals(p.getKey()) && p.getValue() == mode));
+            p -> "getAllowSlhDsa".equals(p.getKey()) && p.getValue() == value));
         Assert.assertFalse(params.getChainParameterList().stream().anyMatch(
             p -> "getAllowTvmSlhDsa".equals(p.getKey())));
       }

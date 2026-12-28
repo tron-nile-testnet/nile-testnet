@@ -546,15 +546,15 @@ public class RelayServiceTest extends BaseTest {
         ReflectUtils.setFieldValue(relay, "tronNetDelegate", mock(TronNetDelegate.class));
         ReflectUtils.setFieldValue(tronNetService, "p2pConfig", new P2pConfig());
         long timestamp = System.currentTimeMillis();
-        for (long mode = 0; mode <= 3; mode++) {
-          store.saveAllowSlhDsa(mode);
-          HelloMessage hello = new HelloMessage(node, timestamp + mode, chainBaseManager);
+        for (long value : new long[]{0, 1}) {
+          store.saveAllowSlhDsa(value);
+          HelloMessage hello = new HelloMessage(node, timestamp + value, chainBaseManager);
           relay.fillHelloMessage(hello, channel);
           HelloMessage received = (HelloMessage) TronMessageFactory.create(hello.getSendBytes());
           Assert.assertEquals(address, received.getHelloMessage().getAddress());
           Assert.assertEquals(key.getScheme(),
               received.getHelloMessage().getPqAuthSig().getScheme());
-          Assert.assertTrue("mode " + mode, relay.checkHelloMessage(received, channel));
+          Assert.assertTrue("proposal value " + value, relay.checkHelloMessage(received, channel));
         }
       } finally {
         ReflectUtils.setFieldValue(tronNetService, "p2pConfig", previousConfig);

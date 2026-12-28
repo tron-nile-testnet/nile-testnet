@@ -26,7 +26,6 @@ import org.tron.core.config.DefaultConfig;
 import org.tron.core.config.args.Args;
 import org.tron.core.consensus.ConsensusService;
 import org.tron.core.db.Manager;
-import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.protos.Protocol.Account;
 import org.tron.protos.Protocol.AccountType;
 import org.tron.protos.Protocol.Key;
@@ -193,7 +192,7 @@ public class PQWitnessNode {
 
     db.getDynamicPropertiesStore().saveAllowMlDsa44(1L);
     db.getDynamicPropertiesStore().saveAllowFnDsa512(1L);
-    db.getDynamicPropertiesStore().saveAllowSlhDsa(DynamicPropertiesStore.PQ_BOTH);
+    db.getDynamicPropertiesStore().saveAllowSlhDsa(1L);
     db.getDynamicPropertiesStore().saveAllowMultiSign(1L);
 
     // Witness account with PQ witness permission for the block-producing scheme.
