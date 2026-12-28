@@ -1185,7 +1185,7 @@ public class ProposalUtil {
     ALLOW_TVM_RESOURCE_OPTIMIZATION(104), // 0, 1
     ALLOW_FN_DSA_512(1000), // 0, 1
     ALLOW_ML_DSA_44(1001), // 0, 1
-    MAX_BLOCK_SIZE(1006);
+    MAX_BLOCK_SIZE(1006); // 2000000, [2000000, 20000000]
     private long code;
 
     ProposalType(long code) {
