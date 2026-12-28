@@ -26,7 +26,10 @@ public class HelloMessage extends TronMessage {
   @Getter
   private Protocol.HelloMessage helloMessage;
 
-  /** Bounds the raw Hello before parsing, including a 17,088-byte SLH-DSA-128f signature. */
+  /**
+   * The encoded SLH-DSA-128f pq_auth_sig uses 17,132 bytes, leaving 1,300 bytes
+   * for the other Hello fields. The message type byte is excluded.
+   */
   public static final int MAX_HELLO_MESSAGE_SIZE = 18 * 1024;
 
   public HelloMessage(byte type, byte[] rawData) throws Exception {
