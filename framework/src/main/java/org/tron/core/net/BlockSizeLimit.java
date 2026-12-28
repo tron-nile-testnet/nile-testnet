@@ -22,9 +22,6 @@ public final class BlockSizeLimit {
   // Room for the message type byte and the p2p compression wrapper around a block message.
   private static final int P2P_OVERHEAD = ONE_THOUSAND;
 
-  // Recommended node.maxPendingBlockSize at BLOCK_SIZE.
-  private static final int RECOMMENDED_PENDING_BLOCKS = 500;
-
   // Fetch timeout for block sizes between 2 MB and 10 MB.
   private static final long RAISED_FETCH_BLOCK_TIMEOUT = 400;
 
@@ -59,14 +56,9 @@ public final class BlockSizeLimit {
     return (int) scaleByBlockSize(MAX_BLOCK_FETCH_PER_PEER, getHistoryMaxBlockSize());
   }
 
-  /**
-   * Blocks a syncing node fetches ahead of processing: the configured value at BLOCK_SIZE, and
-   * at most the bytes of 500 default-size blocks above it.
-   */
+  /** Blocks a syncing node fetches ahead of processing, from the configured default. */
   public static int getMaxPendingBlocks(int configured) {
-    long blockSize = getHistoryMaxBlockSize();
-    return blockSize <= BLOCK_SIZE ? configured : (int) StrictMathWrapper.min(configured,
-        scaleByBlockSize(RECOMMENDED_PENDING_BLOCKS, blockSize));
+    return (int) scaleByBlockSize(configured, getHistoryMaxBlockSize());
   }
 
   /**
