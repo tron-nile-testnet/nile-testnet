@@ -165,6 +165,7 @@ public class RpcApiService extends RpcService {
   public static final String CONTRACT_VALIDATE_EXCEPTION = "ContractValidateException: {}";
   private static final String EXCEPTION_CAUGHT = "exception caught";
   private static final String UNKNOWN_EXCEPTION_CAUGHT = "unknown exception caught: ";
+  private static final long BLOCK_LIMIT_NUM = 100;
   private static final long TRANSACTION_LIMIT_NUM = 1000;
   @Autowired
   private Manager dbManager;
@@ -292,19 +293,6 @@ public class RpcApiService extends RpcService {
       logger.info(Util.EVENTS_DEPRECATED_MSG);
       responseObserver.onError(Status.INVALID_ARGUMENT
           .withDescription(Util.EVENTS_DEPRECATED_MSG)
-          .asRuntimeException());
-      return true;
-    }
-    return false;
-  }
-
-  private boolean rejectIfOverBlockRange(
-      StreamObserver<?> responseObserver, long blocks, long max) {
-    try {
-      wallet.checkBlockRange(blocks, max);
-    } catch (BadItemException e) {
-      responseObserver.onError(Status.INVALID_ARGUMENT
-          .withDescription(e.getMessage())
           .asRuntimeException());
       return true;
     }
@@ -1386,11 +1374,7 @@ public class RpcApiService extends RpcService {
       long startNum = request.getStartNum();
       long endNum = request.getEndNum();
 
-      if (rejectIfOverBlockRange(responseObserver, endNum - startNum,
-          wallet.getBlockRangeLimit())) {
-        return;
-      }
-      if (endNum > 0 && endNum > startNum && endNum - startNum <= wallet.getBlockRangeLimit()) {
+      if (endNum > 0 && endNum > startNum && endNum - startNum <= BLOCK_LIMIT_NUM) {
         responseObserver.onNext(wallet.getBlocksByLimitNext(startNum, endNum - startNum));
       } else {
         responseObserver.onNext(null);
@@ -1404,11 +1388,7 @@ public class RpcApiService extends RpcService {
       long startNum = request.getStartNum();
       long endNum = request.getEndNum();
 
-      if (rejectIfOverBlockRange(responseObserver, endNum - startNum,
-          wallet.getBlockRangeLimit())) {
-        return;
-      }
-      if (endNum > 0 && endNum > startNum && endNum - startNum <= wallet.getBlockRangeLimit()) {
+      if (endNum > 0 && endNum > startNum && endNum - startNum <= BLOCK_LIMIT_NUM) {
         responseObserver
             .onNext(blockList2Extention(wallet.getBlocksByLimitNext(startNum, endNum - startNum)));
       } else {
@@ -1422,10 +1402,7 @@ public class RpcApiService extends RpcService {
         StreamObserver<BlockList> responseObserver) {
       long getNum = request.getNum();
 
-      if (rejectIfOverBlockRange(responseObserver, getNum, wallet.getBlockRangeLimit() - 1)) {
-        return;
-      }
-      if (getNum > 0 && getNum < wallet.getBlockRangeLimit()) {
+      if (getNum > 0 && getNum < BLOCK_LIMIT_NUM) {
         responseObserver.onNext(wallet.getBlockByLatestNum(getNum));
       } else {
         responseObserver.onNext(null);
@@ -1438,10 +1415,7 @@ public class RpcApiService extends RpcService {
         StreamObserver<BlockListExtention> responseObserver) {
       long getNum = request.getNum();
 
-      if (rejectIfOverBlockRange(responseObserver, getNum, wallet.getBlockRangeLimit() - 1)) {
-        return;
-      }
-      if (getNum > 0 && getNum < wallet.getBlockRangeLimit()) {
+      if (getNum > 0 && getNum < BLOCK_LIMIT_NUM) {
         responseObserver.onNext(blockList2Extention(wallet.getBlockByLatestNum(getNum)));
       } else {
         responseObserver.onNext(null);

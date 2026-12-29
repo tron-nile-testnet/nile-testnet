@@ -274,8 +274,6 @@ public class Wallet {
   // the authoritative bound is checkBigIntegerRange: uint256 max is 78 decimal digits,
   // this only keeps the string short enough to convert cheaply
   private static final int MAX_SHIELDED_AMOUNT_LENGTH = 80;
-  // Blocks one range block query may cover at the default block size limit.
-  private static final long BLOCK_RANGE_LIMIT = 100;
   // Blocks one shielded note scan may cover at the default block size limit.
   private static final long SHIELDED_SCAN_RANGE_LIMIT = 1000;
   // ABI: pos(32) + cm(32) + cv(32) + epk(32) + ciphertext bytes32[21](672)
@@ -1765,7 +1763,7 @@ public class Wallet {
         .setValue(dbManager.getDynamicPropertiesStore().getMaxBlockSize())
         .build());
 
-    // Not a proposal value; the range block and shielded note scan limits are derived from it.
+    // Not a proposal value; the shielded note scan limit is derived from it.
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
         .setKey("getHistoryHighestMaxBlockSize")
         .setValue(dbManager.getDynamicPropertiesStore().getHistoryHighestMaxBlockSize())
@@ -2113,26 +2111,12 @@ public class Wallet {
   }
 
   /**
-   * Most blocks one range block query may cover; fewer as the highest block size limit grows,
-   * so a response covers the same bytes.
-   */
-  public long getBlockRangeLimit() {
-    return scaleByHistoryHighestMaxBlockSize(BLOCK_RANGE_LIMIT);
-  }
-
-  /** Fails a range over the limit once the block size limit has been raised. */
-  public void checkBlockRange(long blocks, long max) throws BadItemException {
-    if (blocks > max && getBlockRangeLimit() < BLOCK_RANGE_LIMIT) {
-      throw new BadItemException("at most " + max + " blocks per call");
-    }
-  }
-
-  /**
    * Most blocks one shielded note scan may cover; fewer as the highest block size limit grows,
    * since a scan holds all its blocks in memory at once.
    */
   public long getShieldedScanRangeLimit() {
-    return scaleByHistoryHighestMaxBlockSize(SHIELDED_SCAN_RANGE_LIMIT);
+    return BlockSizeLimit.scaleByBlockSize(SHIELDED_SCAN_RANGE_LIMIT,
+        chainBaseManager.getDynamicPropertiesStore().getHistoryHighestMaxBlockSize());
   }
 
   private void checkShieldedScanRange(long startNum, long endNum) throws BadItemException {
@@ -2141,11 +2125,6 @@ public class Wallet {
       throw new BadItemException("request requires start_block_index >= 0 && end_block_index > "
           + "start_block_index && end_block_index - start_block_index <= " + limit);
     }
-  }
-
-  private long scaleByHistoryHighestMaxBlockSize(long blocks) {
-    return BlockSizeLimit.scaleByBlockSize(blocks,
-        chainBaseManager.getDynamicPropertiesStore().getHistoryHighestMaxBlockSize());
   }
 
   public BlockList getBlocksByLimitNext(long number, long limit) {

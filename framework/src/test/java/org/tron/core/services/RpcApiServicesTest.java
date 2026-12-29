@@ -4,7 +4,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.tron.common.parameter.CommonParameter.getInstance;
 import static org.tron.common.utils.client.WalletClient.decodeFromBase58Check;
-import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.protos.Protocol.Transaction.Contract.ContractType.TransferContract;
 
 import com.google.protobuf.Any;
@@ -24,7 +23,6 @@ import org.junit.ClassRule;
 import org.junit.FixMethodOrder;
 import org.junit.Rule;
 import org.junit.Test;
-import org.junit.function.ThrowingRunnable;
 import org.junit.rules.TemporaryFolder;
 import org.junit.rules.Timeout;
 import org.junit.runners.MethodSorters;
@@ -73,7 +71,6 @@ import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.TransactionCapsule;
 import org.tron.core.config.args.Args;
 import org.tron.core.db.Manager;
-import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.protos.Protocol;
 import org.tron.protos.Protocol.Account;
 import org.tron.protos.Protocol.Block;
@@ -1129,38 +1126,6 @@ public class RpcApiServicesTest {
     BlockLimit message = BlockLimit.newBuilder().build();
     assertNotNull(blockingStubFull.getBlockByLimitNext(message));
     assertNotNull(blockingStubFull.getBlockByLimitNext2(message));
-  }
-
-  @Test
-  public void testBlockRangeOverRaisedLimit() {
-    BlockLimit range = BlockLimit.newBuilder().setStartNum(0).setEndNum(41).build();
-    NumberMessage latest = NumberMessage.newBuilder().setNum(40).build();
-    Assert.assertEquals(1, blockingStubFull.getBlockByLimitNext(range).getBlockCount());
-    Assert.assertEquals(1, blockingStubFull.getBlockByLatestNum(latest).getBlockCount());
-
-    DynamicPropertiesStore store = context.getBean(Manager.class).getDynamicPropertiesStore();
-    try {
-      store.saveMaxBlockSize(5_000_000L);
-      assertOverBlockRange(40, () -> blockingStubFull.getBlockByLimitNext(range));
-      assertOverBlockRange(40, () -> blockingStubFull.getBlockByLimitNext2(range));
-      assertOverBlockRange(39, () -> blockingStubFull.getBlockByLatestNum(latest));
-      assertOverBlockRange(39, () -> blockingStubFull.getBlockByLatestNum2(latest));
-      BlockLimit withinLimit = range.toBuilder().setEndNum(40).build();
-      Assert.assertEquals(1, blockingStubFull.getBlockByLimitNext(withinLimit).getBlockCount());
-    } finally {
-      store.saveMaxBlockSize(BLOCK_SIZE);
-      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
-    }
-
-    // At the default limit, a query over 100 blocks still returns an empty list.
-    BlockLimit overDefault = range.toBuilder().setEndNum(101).build();
-    Assert.assertEquals(0, blockingStubFull.getBlockByLimitNext(overDefault).getBlockCount());
-  }
-
-  private static void assertOverBlockRange(long max, ThrowingRunnable query) {
-    StatusRuntimeException error = assertThrows(StatusRuntimeException.class, query);
-    Assert.assertEquals(Status.Code.INVALID_ARGUMENT, error.getStatus().getCode());
-    Assert.assertEquals("at most " + max + " blocks per call", error.getStatus().getDescription());
   }
 
   @Test

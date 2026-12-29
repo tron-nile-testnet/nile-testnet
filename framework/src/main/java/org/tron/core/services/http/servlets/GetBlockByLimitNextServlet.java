@@ -9,7 +9,6 @@ import org.springframework.stereotype.Component;
 import org.tron.api.GrpcAPI.BlockLimit;
 import org.tron.api.GrpcAPI.BlockList;
 import org.tron.core.Wallet;
-import org.tron.core.exception.BadItemException;
 import org.tron.core.services.http.HttpApi;
 import org.tron.core.services.http.HttpApi.Access;
 import org.tron.core.services.http.HttpApi.Surface;
@@ -20,6 +19,7 @@ import org.tron.core.services.http.HttpApi.Surface;
     surfaces = {Surface.FULL, Surface.SOLIDITY, Surface.PBFT, Surface.SOLIDITY_NODE})
 public class GetBlockByLimitNextServlet extends RateLimiterServlet {
 
+  private static final long BLOCK_LIMIT_NUM = 100;
   @Autowired
   private Wallet wallet;
 
@@ -45,9 +45,8 @@ public class GetBlockByLimitNextServlet extends RateLimiterServlet {
 
   private void fillResponse(boolean visible, long startNum, long endNum,
       HttpServletResponse response)
-      throws IOException, BadItemException {
-    wallet.checkBlockRange(endNum - startNum, wallet.getBlockRangeLimit());
-    if (endNum > 0 && endNum > startNum && endNum - startNum <= wallet.getBlockRangeLimit()) {
+      throws IOException {
+    if (endNum > 0 && endNum > startNum && endNum - startNum <= BLOCK_LIMIT_NUM) {
       BlockList reply = wallet.getBlocksByLimitNext(startNum, endNum - startNum);
       if (reply != null) {
         response.getWriter().println(Util.printBlockList(reply, visible));

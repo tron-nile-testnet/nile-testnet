@@ -1192,7 +1192,7 @@ public class WalletTest extends BaseTest {
       store.saveMaxBlockSize(20_000_000L);
       assertBlockSizeParameters(20_000_000L, 20_000_000L);
 
-      // Lowering the value keeps the highest one, which the API limits follow.
+      // Lowering the value keeps the highest one, which the scan limit follows.
       store.saveMaxBlockSize(5_000_000L);
       assertBlockSizeParameters(5_000_000L, 20_000_000L);
     } finally {
@@ -1205,8 +1205,7 @@ public class WalletTest extends BaseTest {
     Assert.assertEquals(current, getChainParameter("getMaxBlockSize"));
     long exposed = getChainParameter("getHistoryHighestMaxBlockSize");
     Assert.assertEquals(highest, exposed);
-    // Clients derive the API limits from the exposed value this way.
-    Assert.assertEquals(100L * 2_000_000L / exposed, wallet.getBlockRangeLimit());
+    // Clients derive the scan limit from the exposed value this way.
     Assert.assertEquals(1_000L * 2_000_000L / exposed, wallet.getShieldedScanRangeLimit());
   }
 
