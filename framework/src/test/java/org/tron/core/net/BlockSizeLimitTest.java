@@ -8,7 +8,6 @@ import static org.tron.core.config.Parameter.ChainConstant.MAX_BLOCK_SIZE_LIMIT;
 import org.junit.Rule;
 import org.junit.Test;
 import org.tron.common.parameter.CommonParameter;
-import org.tron.p2p.base.Parameter;
 
 public class BlockSizeLimitTest {
 
@@ -21,7 +20,6 @@ public class BlockSizeLimitTest {
   @Test
   public void defaultLimitKeepsTheFixedSizes() {
     assertEquals(2_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
-    assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getP2pBlockMessageLimit());
     assertEquals(100, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(500, BlockSizeLimit.getMaxPendingBlocks(500));
     // 1 GB holds 500 blocks of 2 MB, so a larger configured value is cut to that.
@@ -34,8 +32,6 @@ public class BlockSizeLimitTest {
   public void derivedSizesFollowTheLimit() {
     blockSizeLimit.set(5_000_000);
     assertEquals(5_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
-    // A 5 MB block message still fits in the default p2p limit.
-    assertEquals(Parameter.MAX_MESSAGE_LENGTH, BlockSizeLimit.getP2pBlockMessageLimit());
     assertEquals(40, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(200, BlockSizeLimit.getMaxPendingBlocks(500));
     // A configured value that fits in 1 GB is kept.
@@ -47,7 +43,6 @@ public class BlockSizeLimitTest {
 
     blockSizeLimit.set(MAX_BLOCK_SIZE_LIMIT);
     assertEquals(20_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
-    assertEquals(20_002_000, BlockSizeLimit.getP2pBlockMessageLimit());
     assertEquals(10, BlockSizeLimit.getSyncFetchPerPeer());
     assertEquals(50, BlockSizeLimit.getMaxPendingBlocks(500));
     // The smallest configurable value, 50, fits in 1 GB at any limit.

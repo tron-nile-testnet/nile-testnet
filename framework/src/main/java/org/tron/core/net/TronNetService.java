@@ -16,7 +16,6 @@ import org.tron.common.overlay.message.Message;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.core.config.args.Args;
 import org.tron.core.exception.TronError;
-import org.tron.core.net.message.MessageTypes;
 import org.tron.core.net.message.adv.TransactionMessage;
 import org.tron.core.net.messagehandler.TransactionsMsgHandler;
 import org.tron.core.net.peer.PeerConnection;
@@ -196,8 +195,6 @@ public class TronNetService {
     config.setDisconnectionPolicyEnable(false);
     config.setNodeDetectEnable(parameter.isNodeDetectEnable());
     config.setDiscoverEnable(parameter.isNodeDiscoveryEnable());
-    config.setMaxMessageLength(MessageTypes.BLOCK.asByte(),
-        BlockSizeLimit::getP2pBlockMessageLimit);
     if (StringUtils.isEmpty(config.getIp()) && hasIpv4Stack(NetUtil.getAllLocalAddress())) {
       config.setIp(parameter.getNodeExternalIp());
     }

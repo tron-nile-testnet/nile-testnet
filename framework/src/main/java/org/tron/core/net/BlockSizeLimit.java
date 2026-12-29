@@ -7,7 +7,6 @@ import static org.tron.core.config.Parameter.NetConstants.MAX_BLOCK_FETCH_PER_PE
 import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.core.ChainBaseManager;
-import org.tron.p2p.base.Parameter;
 
 /**
  * Network sizes derived from the highest MAX_BLOCK_SIZE value, which is read from the database
@@ -17,9 +16,6 @@ import org.tron.p2p.base.Parameter;
  * limit grows, so the bytes they cover stay bounded.
  */
 public final class BlockSizeLimit {
-
-  // Room for the message type byte and the p2p compression wrapper around a block message.
-  private static final int P2P_OVERHEAD = ONE_THOUSAND;
 
   // Most bytes of full blocks a syncing node fetches ahead of processing.
   private static final long MAX_PENDING_BYTES = 1_000_000_000; // 1 GB
@@ -42,15 +38,6 @@ public final class BlockSizeLimit {
   /** Largest block message accepted from the network; 1,000 bytes cover the header. */
   public static int getHistoryMaxBlockMessageSize() {
     return (int) (getHistoryMaxBlockSize() + ONE_THOUSAND);
-  }
-
-  /**
-   * The p2p limit for block messages. By default, p2p rejects messages over 5 MB; when the block
-   * size limit exceeds 5 MB, the p2p limit is raised for blocks only.
-   */
-  public static int getP2pBlockMessageLimit() {
-    return StrictMathWrapper.max(Parameter.MAX_MESSAGE_LENGTH,
-        getHistoryMaxBlockMessageSize() + P2P_OVERHEAD);
   }
 
   /** Blocks per sync request; one request covers at most 100 default-size blocks of bytes. */
