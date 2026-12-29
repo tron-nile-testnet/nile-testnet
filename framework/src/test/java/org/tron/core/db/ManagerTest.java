@@ -2028,7 +2028,7 @@ public class ManagerTest extends BaseMethodTest {
     // Written before pushTransaction: pending transactions run in a session that
     // generateBlock resets. The header alone leaves no room for the transaction.
     DynamicPropertiesStore store = chainManager.getDynamicPropertiesStore();
-    store.saveMaxBlockSize(tx.computeTrxSizeForBlockMessage());
+    store.saveBlockSizeLimit(tx.computeTrxSizeForBlockMessage());
     Assert.assertTrue(dbManager.pushTransaction(tx));
 
     Param.Miner miner = Param.getInstance().new Miner(witnessKey,
@@ -2039,7 +2039,7 @@ public class ManagerTest extends BaseMethodTest {
       Assert.assertEquals(0, block.getTransactions().size());
 
       dbManager.getPendingTransactions().add(tx);
-      store.saveMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
+      store.saveBlockSizeLimit(Parameter.ChainConstant.BLOCK_SIZE);
       block = dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE);
       Assert.assertNotNull(block);
       Assert.assertEquals(1, block.getTransactions().size());
@@ -2058,13 +2058,13 @@ public class ManagerTest extends BaseMethodTest {
     long time = 1533529947843L;
     dbManager.pushBlock(new BlockCapsule(blockGenerate.getSignedBlock(witness, time, witnessKey)));
 
-    // The next block is a maintenance block that applies a MAX_BLOCK_SIZE proposal approved by
+    // The next block is a maintenance block that applies a BLOCK_SIZE_LIMIT proposal approved by
     // the only active witness.
     DynamicPropertiesStore store = chainManager.getDynamicPropertiesStore();
     store.saveNextMaintenanceTime(time + 3000);
     ProposalCapsule proposal = new ProposalCapsule(witness, 1);
     proposal.setParameters(
-        Collections.singletonMap(ProposalType.MAX_BLOCK_SIZE.getCode(), 5_000_000L));
+        Collections.singletonMap(ProposalType.BLOCK_SIZE_LIMIT.getCode(), 5_000_000L));
     proposal.setExpirationTime(time + 3000);
     proposal.addApproval(witness);
     chainManager.getProposalStore().put(proposal.createDbKey(), proposal);
@@ -2076,13 +2076,13 @@ public class ManagerTest extends BaseMethodTest {
     synchronized (dbManager) {
       // Produced and pushed here, as BlockHandleImpl.produce does.
       dbManager.pushBlock(dbManager.generateBlock(miner, time + 3000, Long.MAX_VALUE));
-      Assert.assertEquals(5_000_000L, store.getMaxBlockSize());
+      Assert.assertEquals(5_000_000L, store.getBlockSizeLimit());
       Assert.assertEquals(5_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
 
       // Lowering the value leaves the network limit at the highest one.
-      store.saveMaxBlockSize(Parameter.ChainConstant.BLOCK_SIZE);
+      store.saveBlockSizeLimit(Parameter.ChainConstant.BLOCK_SIZE);
       dbManager.pushBlock(dbManager.generateBlock(miner, time + 6000, Long.MAX_VALUE));
-      Assert.assertEquals(Parameter.ChainConstant.BLOCK_SIZE, store.getMaxBlockSize());
+      Assert.assertEquals(Parameter.ChainConstant.BLOCK_SIZE, store.getBlockSizeLimit());
       Assert.assertEquals(5_001_000, BlockSizeLimit.getHistoryMaxBlockMessageSize());
     }
   }

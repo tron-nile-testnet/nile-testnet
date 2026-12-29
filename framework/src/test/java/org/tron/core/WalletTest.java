@@ -1161,7 +1161,7 @@ public class WalletTest extends BaseTest {
   @Test
   public void testGetChainParameters() {
     Protocol.ChainParameters params = wallet.getChainParameters();
-    //getTotalEnergyAverageUsage, getTotalEnergyCurrentLimit & getHistoryHighestMaxBlockSize
+    //getTotalEnergyAverageUsage, getTotalEnergyCurrentLimit & getHistoryHighestBlockSizeLimit
     //have not ProposalType.
     Assert.assertEquals(ProposalType.values().length + 3, params.getChainParameterCount());
   }
@@ -1184,26 +1184,26 @@ public class WalletTest extends BaseTest {
   }
 
   @Test
-  public void testGetMaxBlockSizeChainParameters() {
+  public void testGetBlockSizeLimitChainParameters() {
     DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
     try {
       assertBlockSizeParameters(BLOCK_SIZE, BLOCK_SIZE);
 
-      store.saveMaxBlockSize(20_000_000L);
+      store.saveBlockSizeLimit(20_000_000L);
       assertBlockSizeParameters(20_000_000L, 20_000_000L);
 
       // Lowering the value keeps the highest one, which the scan limit follows.
-      store.saveMaxBlockSize(5_000_000L);
+      store.saveBlockSizeLimit(5_000_000L);
       assertBlockSizeParameters(5_000_000L, 20_000_000L);
     } finally {
-      store.saveMaxBlockSize(BLOCK_SIZE);
-      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
+      store.saveBlockSizeLimit(BLOCK_SIZE);
+      store.delete("HISTORY_HIGHEST_BLOCK_SIZE_LIMIT".getBytes());
     }
   }
 
   private void assertBlockSizeParameters(long current, long highest) {
-    Assert.assertEquals(current, getChainParameter("getMaxBlockSize"));
-    long exposed = getChainParameter("getHistoryHighestMaxBlockSize");
+    Assert.assertEquals(current, getChainParameter("getBlockSizeLimit"));
+    long exposed = getChainParameter("getHistoryHighestBlockSizeLimit");
     Assert.assertEquals(highest, exposed);
     // Clients derive the scan limit from the exposed value this way.
     Assert.assertEquals(1_000L * 2_000_000L / exposed, wallet.getShieldedScanRangeLimit());

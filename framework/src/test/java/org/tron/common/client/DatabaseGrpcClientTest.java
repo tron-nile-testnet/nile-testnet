@@ -41,7 +41,7 @@ public class DatabaseGrpcClientTest {
     try {
       DatabaseGrpcClient client = new DatabaseGrpcClient("127.0.0.1", server.getPort());
       try {
-        // A 5 MB MAX_BLOCK_SIZE value lets the block through; the default value does not.
+        // A 5 MB BLOCK_SIZE_LIMIT value lets the block through; the default value does not.
         Assert.assertEquals(block, client.getBlock(1, 5_000_000 + ONE_THOUSAND));
         StatusRuntimeException e = Assert.assertThrows(StatusRuntimeException.class,
             () -> client.getBlock(1, BLOCK_SIZE + ONE_THOUSAND));

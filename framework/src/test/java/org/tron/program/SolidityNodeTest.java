@@ -295,7 +295,7 @@ public class SolidityNodeTest extends BaseTest {
   }
 
   /**
-   * getBlockByNum() accepts a block of at most the highest MAX_BLOCK_SIZE value this node has
+   * getBlockByNum() accepts a block of at most the highest BLOCK_SIZE_LIMIT value this node has
    * applied plus 1,000 bytes.
    */
   @Test(timeout = 6000)
@@ -313,16 +313,16 @@ public class SolidityNodeTest extends BaseTest {
       m.invoke(solidityNode, 11L);
       Mockito.verify(mockClient).getBlock(11L, MAX_BLOCK_MESSAGE_SIZE);
 
-      store.saveMaxBlockSize(5_000_000L);
+      store.saveBlockSizeLimit(5_000_000L);
       m.invoke(solidityNode, 11L);
       Mockito.verify(mockClient).getBlock(11L, 5_001_000);
 
-      store.saveMaxBlockSize(BLOCK_SIZE);
+      store.saveBlockSizeLimit(BLOCK_SIZE);
       m.invoke(solidityNode, 11L);
       Mockito.verify(mockClient, Mockito.times(2)).getBlock(11L, 5_001_000);
     } finally {
-      store.saveMaxBlockSize(BLOCK_SIZE);
-      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
+      store.saveBlockSizeLimit(BLOCK_SIZE);
+      store.delete("HISTORY_HIGHEST_BLOCK_SIZE_LIMIT".getBytes());
       clientField.set(solidityNode, orig);
     }
   }

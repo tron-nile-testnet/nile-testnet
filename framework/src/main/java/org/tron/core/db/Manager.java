@@ -1749,11 +1749,11 @@ public class Manager {
     AtomicInteger shieldedTransCounts = new AtomicInteger(0);
     AtomicInteger pqTransCounts = new AtomicInteger(0);
     List<TransactionCapsule> toBePacked = new ArrayList<>();
-    long maxBlockSize = chainBaseManager.getDynamicPropertiesStore().getMaxBlockSize();
+    long blockSizeLimit = chainBaseManager.getDynamicPropertiesStore().getBlockSizeLimit();
     long currentSize = blockCapsule.getInstance().getSerializedSize();
     if (miner.isPq()) {
       // signBlockCapsuleWithPQ appends the PQAuthSig after this loop; reserve its
-      // wire size now so the packed block never exceeds maxBlockSize on receivers.
+      // wire size now so the packed block never exceeds blockSizeLimit on receivers.
       PQScheme pqScheme = miner.getPq().getScheme();
       currentSize += PQSchemeRegistry.computePQAuthSigWireSize(pqScheme);
     }
@@ -1802,7 +1802,7 @@ public class Manager {
 
       // check the block size
       long trxPackSize = trx.computeTrxSizeForBlockMessage();
-      if ((currentSize + trxPackSize) > maxBlockSize) {
+      if ((currentSize + trxPackSize) > blockSizeLimit) {
         postponedTrxCount++;
         continue; // try pack more small trx
       }

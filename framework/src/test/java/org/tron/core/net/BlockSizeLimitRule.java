@@ -17,9 +17,9 @@ public class BlockSizeLimitRule extends ExternalResource {
   private final DynamicPropertiesStore store = mock(DynamicPropertiesStore.class);
   private Object previous;
 
-  /** Sets the highest MAX_BLOCK_SIZE value; it is BLOCK_SIZE at the start of every test. */
+  /** Sets the highest BLOCK_SIZE_LIMIT value; it is BLOCK_SIZE at the start of every test. */
   public void set(long size) {
-    when(store.getHistoryHighestMaxBlockSize()).thenReturn(size);
+    when(store.getHistoryHighestBlockSizeLimit()).thenReturn(size);
   }
 
   @Override

@@ -1042,7 +1042,7 @@ public class ProposalUtilTest extends BaseTest {
 
   @Test
   public void blockVersionCheck() {
-    // Block version 42 advertises VERSION_4_8_3_PQ2, which gates the MAX_BLOCK_SIZE proposal.
+    // Block version 42 advertises VERSION_4_8_3_PQ2, which gates the BLOCK_SIZE_LIMIT proposal.
     // Activation still requires the 80% witness fork voting of VERSION_4_8_3_PQ2, and raising
     // the block size additionally requires a committee proposal, so the version bump alone does
     // not change consensus behaviour.
@@ -1052,7 +1052,7 @@ public class ProposalUtilTest extends BaseTest {
     Assert.assertEquals(Parameter.ChainConstant.BLOCK_VERSION,
         ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue());
     Assert.assertEquals(80, ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getHardForkRate());
-    Assert.assertEquals(1006L, ProposalType.MAX_BLOCK_SIZE.getCode());
+    Assert.assertEquals(1006L, ProposalType.BLOCK_SIZE_LIMIT.getCode());
     // The previous hard fork stays strictly below the advertised block version.
     Assert.assertTrue("VERSION_4_8_3_PQ1 must be below BLOCK_VERSION",
         ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue()
@@ -1060,11 +1060,11 @@ public class ProposalUtilTest extends BaseTest {
   }
 
   @Test
-  public void validateMaxBlockSize() {
-    long code = ProposalType.MAX_BLOCK_SIZE.getCode();
+  public void validateBlockSizeLimit() {
+    long code = ProposalType.BLOCK_SIZE_LIMIT.getCode();
     long minSize = Parameter.ChainConstant.BLOCK_SIZE;
     long maxSize = Parameter.ChainConstant.MAX_BLOCK_SIZE_LIMIT;
-    String rangeError = "Bad MAX_BLOCK_SIZE parameter value, valid range is [2000000, 20000000]";
+    String rangeError = "Bad BLOCK_SIZE_LIMIT parameter value, valid range is [2000000, 20000000]";
 
     forkUtils.init(dbManager.getChainBaseManager());
     long maintenanceTimeInterval = forkUtils.getManager().getDynamicPropertiesStore()
@@ -1081,7 +1081,7 @@ public class ProposalUtilTest extends BaseTest {
     // 1) PQ2 fork not passed -> the parameter id is unknown
     ContractValidateException thrown = assertThrows(ContractValidateException.class,
         () -> ProposalUtil.validator(dynamicPropertiesStore, forkUtils, code, minSize));
-    assertEquals("Bad chain parameter id [MAX_BLOCK_SIZE]", thrown.getMessage());
+    assertEquals("Bad chain parameter id [BLOCK_SIZE_LIMIT]", thrown.getMessage());
 
     Arrays.fill(stats, (byte) 1);
     forkUtils.getManager().getDynamicPropertiesStore()
@@ -1100,7 +1100,7 @@ public class ProposalUtilTest extends BaseTest {
       try {
         ProposalUtil.validator(dynamicPropertiesStore, forkUtils, code, value);
       } catch (ContractValidateException e) {
-        Assert.fail("Should accept MAX_BLOCK_SIZE " + value + ": " + e.getMessage());
+        Assert.fail("Should accept BLOCK_SIZE_LIMIT " + value + ": " + e.getMessage());
       }
     }
   }

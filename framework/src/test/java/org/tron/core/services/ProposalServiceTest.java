@@ -4,9 +4,9 @@ import static org.tron.core.Constant.MAX_PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 import static org.tron.core.utils.ProposalUtil.ProposalType.ALLOW_FN_DSA_512;
 import static org.tron.core.utils.ProposalUtil.ProposalType.ALLOW_ML_DSA_44;
+import static org.tron.core.utils.ProposalUtil.ProposalType.BLOCK_SIZE_LIMIT;
 import static org.tron.core.utils.ProposalUtil.ProposalType.CONSENSUS_LOGIC_OPTIMIZATION;
 import static org.tron.core.utils.ProposalUtil.ProposalType.ENERGY_FEE;
-import static org.tron.core.utils.ProposalUtil.ProposalType.MAX_BLOCK_SIZE;
 import static org.tron.core.utils.ProposalUtil.ProposalType.PROPOSAL_EXPIRE_TIME;
 import static org.tron.core.utils.ProposalUtil.ProposalType.TRANSACTION_FEE;
 import static org.tron.core.utils.ProposalUtil.ProposalType.WITNESS_127_PAY_PER_BLOCK;
@@ -68,7 +68,7 @@ public class ProposalServiceTest extends BaseTest {
     for (ProposalType proposalType : ProposalType.values()) {
       if (proposalType == WITNESS_127_PAY_PER_BLOCK) {
         proposal = Proposal.newBuilder().putParameters(proposalType.getCode(), 16160).build();
-      } else if (proposalType == MAX_BLOCK_SIZE) {
+      } else if (proposalType == BLOCK_SIZE_LIMIT) {
         proposal = Proposal.newBuilder().putParameters(proposalType.getCode(), BLOCK_SIZE).build();
       } else {
         proposal = Proposal.newBuilder().putParameters(proposalType.getCode(), 1).build();
@@ -215,34 +215,34 @@ public class ProposalServiceTest extends BaseTest {
   }
 
   @Test
-  public void testProcessMaxBlockSize() {
+  public void testProcessBlockSizeLimit() {
     DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
-    Assert.assertEquals(BLOCK_SIZE, store.getMaxBlockSize());
-    Assert.assertEquals(BLOCK_SIZE, store.getHistoryHighestMaxBlockSize());
+    Assert.assertEquals(BLOCK_SIZE, store.getBlockSizeLimit());
+    Assert.assertEquals(BLOCK_SIZE, store.getHistoryHighestBlockSizeLimit());
     try {
-      processMaxBlockSize(10_000_000L);
-      Assert.assertEquals(10_000_000L, store.getMaxBlockSize());
-      Assert.assertEquals(10_000_000L, store.getHistoryHighestMaxBlockSize());
+      processBlockSizeLimit(10_000_000L);
+      Assert.assertEquals(10_000_000L, store.getBlockSizeLimit());
+      Assert.assertEquals(10_000_000L, store.getHistoryHighestBlockSizeLimit());
 
       // Lowering the value keeps the highest one.
-      processMaxBlockSize(5_000_000L);
-      Assert.assertEquals(5_000_000L, store.getMaxBlockSize());
-      Assert.assertEquals(10_000_000L, store.getHistoryHighestMaxBlockSize());
+      processBlockSizeLimit(5_000_000L);
+      Assert.assertEquals(5_000_000L, store.getBlockSizeLimit());
+      Assert.assertEquals(10_000_000L, store.getHistoryHighestBlockSizeLimit());
 
       // With no highest value stored, the value being replaced counts.
-      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
-      processMaxBlockSize(BLOCK_SIZE);
-      Assert.assertEquals(BLOCK_SIZE, store.getMaxBlockSize());
-      Assert.assertEquals(5_000_000L, store.getHistoryHighestMaxBlockSize());
+      store.delete("HISTORY_HIGHEST_BLOCK_SIZE_LIMIT".getBytes());
+      processBlockSizeLimit(BLOCK_SIZE);
+      Assert.assertEquals(BLOCK_SIZE, store.getBlockSizeLimit());
+      Assert.assertEquals(5_000_000L, store.getHistoryHighestBlockSizeLimit());
     } finally {
-      store.saveMaxBlockSize(BLOCK_SIZE);
-      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
+      store.saveBlockSizeLimit(BLOCK_SIZE);
+      store.delete("HISTORY_HIGHEST_BLOCK_SIZE_LIMIT".getBytes());
     }
   }
 
-  private void processMaxBlockSize(long value) {
+  private void processBlockSizeLimit(long value) {
     Proposal proposal = Proposal.newBuilder()
-        .putParameters(MAX_BLOCK_SIZE.getCode(), value).build();
+        .putParameters(BLOCK_SIZE_LIMIT.getCode(), value).build();
     Assert.assertTrue(ProposalService.process(dbManager, new ProposalCapsule(proposal)));
   }
 

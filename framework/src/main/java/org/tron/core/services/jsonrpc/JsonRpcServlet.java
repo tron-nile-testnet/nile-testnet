@@ -109,11 +109,11 @@ public class JsonRpcServlet extends RateLimiterServlet {
       return;
     }
     long blockSize = ChainBaseManager.getInstance().getDynamicPropertiesStore()
-        .getHistoryHighestMaxBlockSize();
+        .getHistoryHighestBlockSizeLimit();
     long required = blockSize * 5 / 2;
     if (blockSize > BLOCK_SIZE && configured < required) {
-      throw new TronError("node.jsonrpc.maxResponseSize is " + configured + ", but MAX_BLOCK_SIZE "
-          + "has been raised to " + blockSize + "; set it to at least " + required,
+      throw new TronError("node.jsonrpc.maxResponseSize is " + configured + ", but "
+          + "BLOCK_SIZE_LIMIT has been raised to " + blockSize + "; set it to at least " + required,
           TronError.ErrCode.PARAMETER_INIT);
     }
   }

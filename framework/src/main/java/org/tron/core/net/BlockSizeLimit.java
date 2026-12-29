@@ -9,7 +9,7 @@ import org.tron.common.parameter.CommonParameter;
 import org.tron.core.ChainBaseManager;
 
 /**
- * Network sizes derived from the highest MAX_BLOCK_SIZE value, which is read from the database
+ * Network sizes derived from the highest BLOCK_SIZE_LIMIT value, which is read from the database
  * on every use.
  *
  * <p>Each derived size equals its fixed default at BLOCK_SIZE. Block counts shrink as the
@@ -30,24 +30,24 @@ public final class BlockSizeLimit {
   private BlockSizeLimit() {
   }
 
-  private static long getHistoryMaxBlockSize() {
+  private static long getHistoryHighestLimit() {
     return ChainBaseManager.getInstance().getDynamicPropertiesStore()
-        .getHistoryHighestMaxBlockSize();
+        .getHistoryHighestBlockSizeLimit();
   }
 
   /** Largest block message accepted from the network; 1,000 bytes cover the header. */
   public static int getHistoryMaxBlockMessageSize() {
-    return (int) (getHistoryMaxBlockSize() + ONE_THOUSAND);
+    return (int) (getHistoryHighestLimit() + ONE_THOUSAND);
   }
 
   /** Blocks per sync request; one request covers at most 100 default-size blocks of bytes. */
   public static int getSyncFetchPerPeer() {
-    return (int) scaleByBlockSize(MAX_BLOCK_FETCH_PER_PEER, getHistoryMaxBlockSize());
+    return (int) scaleByBlockSize(MAX_BLOCK_FETCH_PER_PEER, getHistoryHighestLimit());
   }
 
   /** Blocks a syncing node fetches ahead of processing: the configured count, up to 1 GB. */
   public static int getMaxPendingBlocks(int configured) {
-    return (int) StrictMathWrapper.min(MAX_PENDING_BYTES / getHistoryMaxBlockSize(), configured);
+    return (int) StrictMathWrapper.min(MAX_PENDING_BYTES / getHistoryHighestLimit(), configured);
   }
 
   /**
@@ -56,7 +56,7 @@ public final class BlockSizeLimit {
    */
   public static long getFetchBlockTimeout() {
     long configured = CommonParameter.getInstance().fetchBlockTimeout;
-    long blockSize = getHistoryMaxBlockSize();
+    long blockSize = getHistoryHighestLimit();
     if (blockSize <= BLOCK_SIZE) {
       return configured;
     }

@@ -517,7 +517,7 @@ public class SyncServiceTest extends BaseMethodTest {
       peer.getSyncBlockRequested().clear();
       requestBlockIds.invalidateAll();
       ReflectUtils.setFieldValue(service, "maxRequestedBlockNum", 0L);
-      chainBaseManager.getDynamicPropertiesStore().saveMaxBlockSize(5_000_000L);
+      chainBaseManager.getDynamicPropertiesStore().saveBlockSizeLimit(5_000_000L);
       ReflectUtils.invokeMethod(service, "startFetchSyncBlock");
       Assert.assertTrue(peer.getSyncBlockRequested().isEmpty());
 

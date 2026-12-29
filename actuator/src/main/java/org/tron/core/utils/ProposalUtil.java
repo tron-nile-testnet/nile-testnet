@@ -985,14 +985,14 @@ public class ProposalUtil {
         }
         break;
       }
-      case MAX_BLOCK_SIZE: {
+      case BLOCK_SIZE_LIMIT: {
         if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
-          throw new ContractValidateException("Bad chain parameter id [MAX_BLOCK_SIZE]");
+          throw new ContractValidateException("Bad chain parameter id [BLOCK_SIZE_LIMIT]");
         }
         // BLOCK_SIZE is the default 2MB size
         if (value < BLOCK_SIZE || value > MAX_BLOCK_SIZE_LIMIT) {
           throw new ContractValidateException(
-              "Bad MAX_BLOCK_SIZE parameter value, valid range is ["
+              "Bad BLOCK_SIZE_LIMIT parameter value, valid range is ["
                   + BLOCK_SIZE + ", " + MAX_BLOCK_SIZE_LIMIT + "]");
         }
         break;
@@ -1185,7 +1185,7 @@ public class ProposalUtil {
     ALLOW_TVM_RESOURCE_OPTIMIZATION(104), // 0, 1
     ALLOW_FN_DSA_512(1000), // 0, 1
     ALLOW_ML_DSA_44(1001), // 0, 1
-    MAX_BLOCK_SIZE(1006); // 2000000, [2000000, 20000000]
+    BLOCK_SIZE_LIMIT(1006); // 2000000, [2000000, 20000000]
     private long code;
 
     ProposalType(long code) {

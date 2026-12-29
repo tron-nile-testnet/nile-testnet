@@ -1759,14 +1759,14 @@ public class Wallet {
         .build());
 
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
-        .setKey("getMaxBlockSize")
-        .setValue(dbManager.getDynamicPropertiesStore().getMaxBlockSize())
+        .setKey("getBlockSizeLimit")
+        .setValue(dbManager.getDynamicPropertiesStore().getBlockSizeLimit())
         .build());
 
     // Not a proposal value; the shielded note scan limit is derived from it.
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
-        .setKey("getHistoryHighestMaxBlockSize")
-        .setValue(dbManager.getDynamicPropertiesStore().getHistoryHighestMaxBlockSize())
+        .setKey("getHistoryHighestBlockSizeLimit")
+        .setValue(dbManager.getDynamicPropertiesStore().getHistoryHighestBlockSizeLimit())
         .build());
 
     builder.addChainParameter(Protocol.ChainParameters.ChainParameter.newBuilder()
@@ -2116,7 +2116,7 @@ public class Wallet {
    */
   public long getShieldedScanRangeLimit() {
     return BlockSizeLimit.scaleByBlockSize(SHIELDED_SCAN_RANGE_LIMIT,
-        chainBaseManager.getDynamicPropertiesStore().getHistoryHighestMaxBlockSize());
+        chainBaseManager.getDynamicPropertiesStore().getHistoryHighestBlockSizeLimit());
   }
 
   private void checkShieldedScanRange(long startNum, long endNum) throws BadItemException {

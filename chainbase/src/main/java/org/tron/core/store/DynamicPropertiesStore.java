@@ -271,13 +271,13 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
 
   private static final byte[] ALLOW_ML_DSA_44 = "ALLOW_ML_DSA_44".getBytes();
 
-  private static final byte[] MAX_BLOCK_SIZE = "MAX_BLOCK_SIZE".getBytes();
+  private static final byte[] BLOCK_SIZE_LIMIT = "BLOCK_SIZE_LIMIT".getBytes();
 
   // The highest block size limit ever in effect. Blocks packed before the limit is lowered can
   // still arrive on a fork and are still queried, so receiving blocks and querying history
   // follow this value; only packing follows the current one.
-  private static final byte[] HISTORY_HIGHEST_MAX_BLOCK_SIZE =
-      "HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes();
+  private static final byte[] HISTORY_HIGHEST_BLOCK_SIZE_LIMIT =
+      "HISTORY_HIGHEST_BLOCK_SIZE_LIMIT".getBytes();
 
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE = "ALLOW_OPTIMIZE_TVM_STORAGE".getBytes();
   private static final byte[] ALLOW_OPTIMIZE_TVM_STORAGE_KEY =
@@ -3172,25 +3172,25 @@ public class DynamicPropertiesStore extends TronStoreWithRevoking<BytesCapsule> 
   }
 
   /** Returns the block size limit in bytes; use the default 2MB BLOCK_SIZE until a proposal changes it. */
-  public long getMaxBlockSize() {
-    return Optional.ofNullable(getUnchecked(MAX_BLOCK_SIZE))
+  public long getBlockSizeLimit() {
+    return Optional.ofNullable(getUnchecked(BLOCK_SIZE_LIMIT))
         .map(BytesCapsule::getData)
         .map(ByteArray::toLong)
         .orElse((long) BLOCK_SIZE);
   }
 
-  public long getHistoryHighestMaxBlockSize() {
-    return Optional.ofNullable(getUnchecked(HISTORY_HIGHEST_MAX_BLOCK_SIZE))
+  public long getHistoryHighestBlockSizeLimit() {
+    return Optional.ofNullable(getUnchecked(HISTORY_HIGHEST_BLOCK_SIZE_LIMIT))
         .map(BytesCapsule::getData)
         .map(ByteArray::toLong)
-        .orElseGet(this::getMaxBlockSize);
+        .orElseGet(this::getBlockSizeLimit);
   }
 
-  public void saveMaxBlockSize(long value) {
+  public void saveBlockSizeLimit(long value) {
     // Read before the current value is overwritten: the getter falls back to it.
-    long highest = StrictMathWrapper.max(getHistoryHighestMaxBlockSize(), value);
-    this.put(HISTORY_HIGHEST_MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(highest)));
-    this.put(MAX_BLOCK_SIZE, new BytesCapsule(ByteArray.fromLong(value)));
+    long highest = StrictMathWrapper.max(getHistoryHighestBlockSizeLimit(), value);
+    this.put(HISTORY_HIGHEST_BLOCK_SIZE_LIMIT, new BytesCapsule(ByteArray.fromLong(highest)));
+    this.put(BLOCK_SIZE_LIMIT, new BytesCapsule(ByteArray.fromLong(value)));
   }
 
   /**

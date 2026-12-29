@@ -538,13 +538,13 @@ public class JsonrpcServiceTest extends BaseTest {
       parameter.jsonRpcMaxResponseSize = 1_000_000;
       jsonRpcServices().forEach(this::assertStarts);
 
-      store.saveMaxBlockSize(MAX_BLOCK_SIZE_LIMIT);
+      store.saveBlockSizeLimit(MAX_BLOCK_SIZE_LIMIT);
       parameter.jsonRpcMaxResponseSize = 49_999_999;
       jsonRpcServices().forEach(service -> {
         TronError error = Assert.assertThrows(TronError.class, service::start);
         Assert.assertTrue(service.stop().join());
         Assert.assertEquals(TronError.ErrCode.PARAMETER_INIT, error.getErrCode());
-        Assert.assertEquals("node.jsonrpc.maxResponseSize is 49999999, but MAX_BLOCK_SIZE has "
+        Assert.assertEquals("node.jsonrpc.maxResponseSize is 49999999, but BLOCK_SIZE_LIMIT has "
             + "been raised to 20000000; set it to at least 50000000", error.getMessage());
       });
       parameter.jsonRpcMaxResponseSize = 50_000_000;
@@ -555,8 +555,8 @@ public class JsonrpcServiceTest extends BaseTest {
       jsonRpcServices().forEach(this::assertStarts);
     } finally {
       parameter.jsonRpcMaxResponseSize = savedMaxResponseSize;
-      store.saveMaxBlockSize(BLOCK_SIZE);
-      store.delete("HISTORY_HIGHEST_MAX_BLOCK_SIZE".getBytes());
+      store.saveBlockSizeLimit(BLOCK_SIZE);
+      store.delete("HISTORY_HIGHEST_BLOCK_SIZE_LIMIT".getBytes());
     }
   }
 
