@@ -46,6 +46,18 @@ public class PQSchemeRegistryTest {
   }
 
   @Test
+  public void schemeIdsAreStableAndFitInOneByte() {
+    assertEquals(0, PQScheme.UNKNOWN_PQ_SCHEME.getNumber());
+    assertEquals(1, PQScheme.FN_DSA_512.getNumber());
+    assertEquals(2, PQScheme.ML_DSA_44.getNumber());
+
+    for (PQScheme scheme : PQSchemeRegistry.registeredSchemes()) {
+      int id = scheme.getNumber();
+      assertTrue("Invalid PQ address tag for " + scheme + ": " + id, id > 0 && id <= 0xff);
+    }
+  }
+
+  @Test
   public void isSeedDeterministicMatchesSchemeProperties() {
     // Falcon's FFT-based keygen drifts across platforms — operators must
     // persist the expanded priv‖pub, not just the seed.

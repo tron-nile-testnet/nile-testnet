@@ -18,6 +18,8 @@ enum AccountType {
 
 // Post-quantum signature scheme identifier used by PQAuthSig.
 // 0 = proto3 default, never registered.
+// Assigned IDs must fit in one unsigned byte (1..255) for address domain separation.
+// Never change or reuse an assigned ID, even after the scheme is retired.
 // Values 3..15 are unassigned; allocation requires a TIP + governance proposal.
 // proto3 `reserved` is deliberately not used here — it would block future allocation.
 enum PQScheme {
