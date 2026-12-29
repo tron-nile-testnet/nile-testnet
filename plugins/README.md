@@ -289,9 +289,10 @@ Generate a new post-quantum key JSON file.
 
 ```shell script
 # full command
-  java -jar Toolkit.jar pq-key new [-h] [--scheme=<FN_DSA_512|ML_DSA_44>] [--output-dir=<dir>] [--json]
+  java -jar Toolkit.jar pq-key new [-h] [--scheme=<FN_DSA_512|ML_DSA_44|ML_DSA_65>] [--output-dir=<dir>] [--json]
 # examples
   java -jar Toolkit.jar pq-key new --scheme ML_DSA_44                    # generate ML-DSA-44 key file
+  java -jar Toolkit.jar pq-key new --scheme ML_DSA_65                    # generate ML-DSA-65 key file
   java -jar Toolkit.jar pq-key new --scheme ML_DSA_44 --output-dir keys/ # custom output directory
   java -jar Toolkit.jar pq-key new --scheme ML_DSA_44 --json             # JSON summary output
   java -jar Toolkit.jar pq-key new --scheme FN_DSA_512                   # generate Falcon-512 key file
@@ -300,24 +301,22 @@ Generate a new post-quantum key JSON file.
 **Generated file format:**
 
 ```json
-// ML_DSA_44
 {
-  "scheme": "ML_DSA_44",
+  "scheme": "ML_DSA_65",
   "seed": "<64 hex chars>",
-  "privateKey": "<5120 hex chars>",
-  "publicKey": "<2624 hex chars>",
-  "address": "T..."
-}
-
-// FN_DSA_512
-{
-  "scheme": "FN_DSA_512",
-  "seed": "<96 hex chars>",
-  "privateKey": "<2560 hex chars>",
-  "publicKey": "<1792 hex chars>",
+  "privateKey": "<8064 hex chars>",
+  "publicKey": "<3904 hex chars>",
   "address": "T..."
 }
 ```
+
+Field lengths in hexadecimal characters:
+
+| `scheme` | `seed` | `privateKey` | `publicKey` |
+|---|---:|---:|---:|
+| `FN_DSA_512` | 96 | 2560 | 1792 |
+| `ML_DSA_44` | 64 | 5120 | 2624 |
+| `ML_DSA_65` | 64 | 8064 | 3904 |
 
 `privateKey` takes priority at load time; `seed` is retained as a backup field.
 
@@ -332,7 +331,7 @@ Generate a new post-quantum key JSON file.
 
 ### Common Options
 
-- `--scheme`: PQ signature scheme, default: `FN_DSA_512`. Valid values: `FN_DSA_512`, `ML_DSA_44`.
+- `--scheme`: PQ signature scheme, default: `FN_DSA_512`. Valid values: `FN_DSA_512`, `ML_DSA_44`, `ML_DSA_65`.
 - `--output-dir`: Output directory, default: `Wallet`. Created automatically if missing.
 - `--json`: Print a JSON summary (address, scheme, file path) to stdout instead of human-readable text.
 - `-h | --help`: Provide the help info.

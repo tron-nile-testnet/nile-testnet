@@ -137,15 +137,16 @@ public final class PQSchemeRegistry {
           }
         }));
 
-    registerMlDsa(m, MLDSA44.OPS);
-    registerMlDsa(m, MLDSA65.OPS);
+    registerMlDsa(m, MLDSA44.SPEC);
+    registerMlDsa(m, MLDSA65.SPEC);
 
     SCHEMES = Collections.unmodifiableMap(m);
   }
 
-  private static void registerMlDsa(Map<PQScheme, SchemeInfo> schemes, MLDSA.Operations ops) {
-    schemes.put(ops.scheme, new SchemeInfo(ops.privateLength, ops.publicLength,
-        ops.signatureLength, ops.signatureLength, MLDSA.SEED_LENGTH, true, true, KECCAK_256, ops));
+  private static void registerMlDsa(Map<PQScheme, SchemeInfo> schemes, MLDSA.SchemeSpec spec) {
+    schemes.put(spec.scheme, new SchemeInfo(spec.privateLength, spec.publicLength,
+        spec.signatureLength, spec.signatureLength, MLDSA.SEED_LENGTH,
+        true, true, KECCAK_256, spec));
   }
 
   private PQSchemeRegistry() {

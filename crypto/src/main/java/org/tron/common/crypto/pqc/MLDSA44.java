@@ -11,31 +11,31 @@ public final class MLDSA44 extends MLDSA {
   public static final int SIGNATURE_LENGTH = 2420;
   public static final int SEED_LENGTH = MLDSA.SEED_LENGTH;
 
-  static final Operations OPS = new Operations(PQScheme.ML_DSA_44, MLDSAParameters.ml_dsa_44,
+  static final SchemeSpec SPEC = new SchemeSpec(PQScheme.ML_DSA_44, MLDSAParameters.ml_dsa_44,
       PRIVATE_KEY_LENGTH, PUBLIC_KEY_LENGTH, SIGNATURE_LENGTH, MLDSA44::new, MLDSA44::new);
 
   public MLDSA44() {
-    super(OPS);
+    super(SPEC);
   }
 
   public MLDSA44(byte[] seed) {
-    super(OPS, seed);
+    super(SPEC, seed);
   }
 
   public MLDSA44(byte[] privateKey, byte[] publicKey) {
-    super(OPS, privateKey, publicKey);
+    super(SPEC, privateKey, publicKey);
   }
 
   public static boolean verify(byte[] publicKey, byte[] message, byte[] signature) {
-    return OPS.verify(publicKey, message, signature);
+    return SPEC.verify(publicKey, message, signature);
   }
 
   public static byte[] sign(byte[] privateKey, byte[] message) {
-    return OPS.sign(privateKey, message);
+    return SPEC.sign(privateKey, message);
   }
 
   public static byte[] derivePublicKey(byte[] privateKey) {
-    return OPS.derivePublicKey(privateKey);
+    return SPEC.derivePublicKey(privateKey);
   }
 
   public static byte[] computeAddress(byte[] publicKey) {
