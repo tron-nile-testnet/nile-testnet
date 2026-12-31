@@ -34,6 +34,7 @@ import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.core.utils.ProposalUtil.ProposalType;
 import org.tron.protos.Protocol.Account;
 import org.tron.protos.Protocol.PQAuthSig;
+import org.tron.protos.Protocol.Proposal.State;
 import org.tron.protos.Protocol.Transaction.Contract.ContractType;
 import org.tron.protos.contract.BalanceContract.TransferContract;
 
@@ -124,6 +125,40 @@ public class ManagerPqSignatureCacheTest extends BaseMethodTest {
   }
 
   @Test
+  public void noProposalPreservesVerification() throws Exception {
+    List<TransactionCapsule> cached = prepareFnDsaQueues();
+    assertEquals(0L, store.getLatestProposalNum());
+
+    dbManager.pushBlock(block(MAINTENANCE));
+
+    assertTrue(store.allowFnDsa512());
+    assertFalse(store.allowMlDsa44());
+    cached.forEach(tx -> assertTrue(tx.isVerified()));
+  }
+
+  @Test
+  public void disapprovedProposalPreservesVerification() throws Exception {
+    List<TransactionCapsule> cached = prepareFnDsaQueues();
+    addProposal(ProposalType.ALLOW_FN_DSA_512, 0, false);
+
+    dbManager.pushBlock(block(MAINTENANCE));
+
+    assertEquals(State.DISAPPROVED,
+        dbManager.getProposalStore().get(ProposalCapsule.calculateDbKey(1)).getState());
+    assertTrue(store.allowFnDsa512());
+    assertFalse(store.allowMlDsa44());
+    cached.forEach(tx -> assertTrue(tx.isVerified()));
+  }
+
+  private List<TransactionCapsule> prepareFnDsaQueues() throws Exception {
+    store.saveAllowFnDsa512(1);
+    store.saveAllowMlDsa44(0);
+    PQSignature signer = new FNDSA512();
+    prepareMaintenance(signer, true);
+    return populateQueues(signer);
+  }
+
+  @Test
   public void enablingAnotherSchemePreservesVerification() throws Exception {
     store.saveAllowFnDsa512(1);
     store.saveAllowMlDsa44(0);
@@ -173,6 +208,11 @@ public class ManagerPqSignatureCacheTest extends BaseMethodTest {
 
   private void prepare(PQSignature signer, ProposalType type, long value, boolean pq2)
       throws Exception {
+    prepareMaintenance(signer, pq2);
+    addProposal(type, value, true);
+  }
+
+  private void prepareMaintenance(PQSignature signer, boolean pq2) throws Exception {
     ByteString owner = ByteString.copyFrom(signer.getAddress());
     dbManager.getAccountStore().put(owner.toByteArray(), new AccountCapsule(Account.newBuilder()
         .setAddress(owner).setBalance(1_000_000_000L)
@@ -181,10 +221,15 @@ public class ManagerPqSignatureCacheTest extends BaseMethodTest {
     dbManager.pushBlock(parent);
     store.statsByVersion(PQ2.getValue(), pq2 ? new byte[]{1, 1} : new byte[]{1, 0});
     assertEquals(pq2, chainBaseManager.getForkController().pass(PQ2));
+  }
+
+  private void addProposal(ProposalType type, long value, boolean withApproval) {
     ProposalCapsule proposal = new ProposalCapsule(witness, 1);
     proposal.setParameters(Collections.singletonMap(type.getCode(), value));
     proposal.setExpirationTime(MAINTENANCE);
-    proposal.addApproval(witness);
+    if (withApproval) {
+      proposal.addApproval(witness);
+    }
     dbManager.getProposalStore().put(proposal.createDbKey(), proposal);
     store.saveLatestProposalNum(1);
   }
