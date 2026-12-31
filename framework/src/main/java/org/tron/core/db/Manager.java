@@ -1077,8 +1077,13 @@ public class Manager {
       BlockCapsule oldHeadBlock = chainBaseManager.getBlockById(
           getDynamicPropertiesStore().getLatestBlockHeaderHash());
       logger.info("Start to erase block: {}.", oldHeadBlock);
+      Set<PQScheme> enabledSchemes = getEnabledPqSchemes();
       khaosDb.pop();
       revokingStore.fastPop();
+      // Reverting an activation can also disable a scheme for queued transactions.
+      if (wasPqSchemeDisabled(enabledSchemes)) {
+        invalidateTransactionVerificationCache();
+      }
       logger.info("End to erase block: {}.", oldHeadBlock);
       if (autoStopTime > 0 && oldHeadBlock.getNum() <= latestSolidityNumShutDown) {
         latestSolidityNumShutDown = -1;
@@ -2052,12 +2057,12 @@ public class Manager {
     boolean flag = chainBaseManager.getDynamicPropertiesStore().getNextMaintenanceTime()
         <= block.getTimeStamp();
     if (flag) {
-      boolean strictEcdsaValidation = getDynamicPropertiesStore()
-          .allowStrictEcdsaValidation();
+      DynamicPropertiesStore store = getDynamicPropertiesStore();
+      boolean strictEcdsaValidation = store.allowStrictEcdsaValidation();
+      Set<PQScheme> enabledSchemes = getEnabledPqSchemes();
       proposalController.processProposals();
-      if (!strictEcdsaValidation && getDynamicPropertiesStore()
-          .allowStrictEcdsaValidation()) {
-        // Legacy verification results must not survive the consensus-rule activation boundary.
+      if ((!strictEcdsaValidation && store.allowStrictEcdsaValidation())
+          || wasPqSchemeDisabled(enabledSchemes)) {
         invalidateTransactionVerificationCache();
       }
     }
@@ -2081,6 +2086,21 @@ public class Manager {
         .initBlockSection(transactionRetCapsule);
     chainBaseManager.getSectionBloomStore().write(block.getNum());
     block.setBloom(blockBloom);
+  }
+
+  private Set<PQScheme> getEnabledPqSchemes() {
+    if (!chainBaseManager.getForkController()
+        .pass(Parameter.ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
+      return Collections.emptySet();
+    }
+    return PQSchemeRegistry.registeredSchemes().stream()
+        .filter(getDynamicPropertiesStore()::isPqSchemeAllowed)
+        .collect(Collectors.toSet());
+  }
+
+  private boolean wasPqSchemeDisabled(Set<PQScheme> previouslyEnabled) {
+    DynamicPropertiesStore store = getDynamicPropertiesStore();
+    return previouslyEnabled.stream().anyMatch(scheme -> !store.isPqSchemeAllowed(scheme));
   }
 
   private void invalidateTransactionVerificationCache() {

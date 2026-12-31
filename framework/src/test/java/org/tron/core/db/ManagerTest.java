@@ -67,6 +67,7 @@ import org.tron.common.parameter.CommonParameter;
 import org.tron.common.runtime.RuntimeImpl;
 import org.tron.common.utils.ByteArray;
 import org.tron.common.utils.Commons;
+import org.tron.common.utils.ForkController;
 import org.tron.common.utils.JsonUtil;
 import org.tron.common.utils.LocalWitnesses;
 import org.tron.common.utils.PublicMethod;
@@ -1115,6 +1116,7 @@ public class ManagerTest extends BaseMethodTest {
     when(mockedDynamicPropertiesStore.getLatestBlockHeaderHash())
         .thenReturn(Sha256Hash.wrap(new byte[32]));
     when(mockedChainManager.getBlockById(any(Sha256Hash.class))).thenReturn(rolledBackBlock);
+    when(mockedChainManager.getForkController()).thenReturn(mock(ForkController.class));
     ReflectUtils.setFieldValue(manager, "chainBaseManager", mockedChainManager);
     ReflectUtils.setFieldValue(manager, "khaosDb", mock(KhaosDatabase.class));
     ReflectUtils.setFieldValue(manager, "revokingStore", mock(RevokingDatabase.class));
