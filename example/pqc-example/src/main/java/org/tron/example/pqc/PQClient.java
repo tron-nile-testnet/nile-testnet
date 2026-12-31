@@ -26,7 +26,7 @@ import org.tron.protos.contract.BalanceContract.TransferContract;
 /**
  * Demo client that connects to {@link PQWitnessNode} and broadcasts a
  * PQ-signed transfer transaction. Scheme is selected via {@code -Dpqc.scheme}
- * (FN_DSA_512 or ML_DSA_44, default FN_DSA_512) and must match the witness node.
+ * (FN_DSA_512, ML_DSA_44 or ML_DSA_65, default FN_DSA_512) and must match the witness node.
  *
  * The keypair is derived from the same fixed seed used by PQWitnessNode, so no
  * out-of-band key exchange is needed.
@@ -38,7 +38,7 @@ import org.tron.protos.contract.BalanceContract.TransferContract;
  *     ./gradlew :example:pqc-example:run -PmainClass=org.tron.example.pqc.PQClient
  *
  * Optional JVM args:
- *   -Dpqc.scheme=FN_DSA_512  (default; or ML_DSA_44)
+ *   -Dpqc.scheme=FN_DSA_512  (default; or ML_DSA_44 / ML_DSA_65)
  *   -Dpqc.host=localhost     (default: localhost)
  *   -Dpqc.port=50051         (default: 50051)
  */

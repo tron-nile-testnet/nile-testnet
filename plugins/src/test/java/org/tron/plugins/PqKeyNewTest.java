@@ -49,6 +49,30 @@ public class PqKeyNewTest {
   }
 
   @Test
+  public void testNewMlDsa65Key() throws Exception {
+    File dir = tempFolder.newFolder("pq-ml");
+
+    int exitCode = new CommandLine(new Toolkit())
+        .execute("pq-key", "new",
+            "--scheme", "ML_DSA_65",
+            "--output-dir", dir.getAbsolutePath());
+
+    assertEquals(0, exitCode);
+    File[] files = dir.listFiles((d, name) -> name.endsWith(".json"));
+    assertNotNull(files);
+    assertEquals("Should create exactly one key file", 1, files.length);
+
+    JsonNode key = MAPPER.readTree(files[0]);
+    assertEquals("ML_DSA_65", key.get("scheme").asText());
+    assertEquals("seed should be 64 hex chars", 64, key.get("seed").asText().length());
+    assertEquals("privateKey should be 8064 hex chars",
+        8064, key.get("privateKey").asText().length());
+    assertEquals("publicKey should be 3904 hex chars",
+        3904, key.get("publicKey").asText().length());
+    assertTrue("address should start with T", key.get("address").asText().startsWith("T"));
+  }
+
+  @Test
   public void testNewFnDsa512Key() throws Exception {
     File dir = tempFolder.newFolder("pq-fn");
 

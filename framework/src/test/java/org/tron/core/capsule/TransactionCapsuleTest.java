@@ -35,6 +35,7 @@ import org.tron.common.TestConstants;
 import org.tron.common.crypto.ECKey;
 import org.tron.common.crypto.pqc.FNDSA512;
 import org.tron.common.crypto.pqc.MLDSA44;
+import org.tron.common.crypto.pqc.MLDSA65;
 import org.tron.common.crypto.pqc.PQSchemeRegistry;
 import org.tron.common.es.ExecutorServiceManager;
 import org.tron.common.utils.ByteArray;
@@ -1230,6 +1231,29 @@ public class TransactionCapsuleTest extends BaseTest {
     } finally {
       continueValidation.countDown();
       ExecutorServiceManager.shutdownAndAwaitTermination(workers, "signature-cache-test");
+    }
+  }
+
+  @Test
+  public void mlDsa65TransferRequiresMlDsa65Proposal() throws Exception {
+    MLDSA65 key = new MLDSA65();
+    putAccountWithPQPermission(PQ_OWNER_HEX, key.getPublicKey(), key.getScheme());
+    Transaction tx = buildTransferTx(PQ_OWNER_HEX, 0);
+    TransactionCapsule signed = new TransactionCapsule(tx.toBuilder()
+        .addPqAuthSig(PQAuthSig.newBuilder().setScheme(key.getScheme())
+            .setPublicKey(ByteString.copyFrom(key.getPublicKey()))
+            .setSignature(ByteString.copyFrom(key.sign(txId(tx))))).build());
+    DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
+    long previous = store.getAllowMlDsa65();
+    try {
+      store.saveAllowMlDsa65(0L);
+      Assert.assertThrows(ValidateSignatureException.class,
+          () -> signed.validateSignature(dbManager.getAccountStore(), store));
+
+      store.saveAllowMlDsa65(1L);
+      Assert.assertTrue(signed.validateSignature(dbManager.getAccountStore(), store));
+    } finally {
+      store.saveAllowMlDsa65(previous);
     }
   }
 }
