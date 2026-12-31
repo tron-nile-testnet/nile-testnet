@@ -15,6 +15,7 @@ import org.tron.core.capsule.BlockCapsule.BlockId;
 import org.tron.core.config.args.Args;
 import org.tron.core.exception.P2pException;
 import org.tron.core.exception.P2pException.TypeEnum;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.TronMessage;
 import org.tron.core.net.message.adv.BlockMessage;
@@ -49,8 +50,6 @@ public class BlockMsgHandler implements TronMsgHandler {
   @Autowired
   private WitnessProductBlockService witnessProductBlockService;
 
-  private int maxBlockSize = BlockMessage.MAX_BLOCK_SIZE;
-
   private boolean fastForward = Args.getInstance().isFastForward();
 
   @Override
@@ -66,7 +65,10 @@ public class BlockMsgHandler implements TronMsgHandler {
           "Invalid witness address size: " + witnessAddressSize);
     }
 
-    if (blockCapsule.getInstance().getSerializedSize() > maxBlockSize) {
+    // Use the highest limit, not the current one: blocks packed before the limit was lowered
+    // may still arrive on a fork.
+    if (blockCapsule.getInstance().getSerializedSize()
+        > BlockSizeLimit.getHistoryMaxBlockMessageSize()) {
       logger.error("Receive bad block {} from peer {}, block size over limit",
               blockId, peer.getInetSocketAddress());
       throw new P2pException(TypeEnum.BAD_MESSAGE, "block size over limit");

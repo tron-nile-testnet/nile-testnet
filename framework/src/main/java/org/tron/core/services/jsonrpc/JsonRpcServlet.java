@@ -1,5 +1,7 @@
 package org.tron.core.services.jsonrpc;
 
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.exc.StreamConstraintsException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -31,6 +33,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.parameter.CommonParameter;
+import org.tron.core.ChainBaseManager;
+import org.tron.core.exception.TronError;
 import org.tron.core.services.filter.BufferedResponseWrapper;
 import org.tron.core.services.http.servlets.RateLimiterServlet;
 
@@ -74,6 +78,7 @@ public class JsonRpcServlet extends RateLimiterServlet {
 
   @Override
   public void init(ServletConfig config) throws ServletException {
+    checkJsonRpcMaxResponseSize();
     super.init(config);
 
     ClassLoader cl = Thread.currentThread().getContextClassLoader();
@@ -91,6 +96,26 @@ public class JsonRpcServlet extends RateLimiterServlet {
       server.setInterceptorList(Collections.singletonList(interceptor));
     }
     setRpcServer(server, TronJsonRpc.class);
+  }
+
+  /**
+   * Fails startup if JSON-RPC cannot return a full block: once the block size limit is raised,
+   * node.jsonrpc.maxResponseSize must be at least 2.5 times it, since a block with full
+   * transactions takes about 2.1 times its size in JSON. Zero or less means no limit.
+   */
+  private static void checkJsonRpcMaxResponseSize() {
+    int configured = CommonParameter.getInstance().getJsonRpcMaxResponseSize();
+    if (configured <= 0) {
+      return;
+    }
+    long blockSize = ChainBaseManager.getInstance().getDynamicPropertiesStore()
+        .getHistoryHighestBlockSizeLimit();
+    long required = blockSize * 5 / 2;
+    if (blockSize > BLOCK_SIZE && configured < required) {
+      throw new TronError("node.jsonrpc.maxResponseSize is " + configured + ", but "
+          + "BLOCK_SIZE_LIMIT has been raised to " + blockSize + "; set it to at least " + required,
+          TronError.ErrCode.PARAMETER_INIT);
+    }
   }
 
   @Override

@@ -4,13 +4,31 @@ import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
 import com.google.protobuf.Parser;
 import com.google.protobuf.UnknownFieldSet;
+import org.junit.After;
 import org.junit.Assert;
+import org.junit.Before;
 import org.junit.Test;
+import org.tron.p2p.P2pConfig;
+import org.tron.p2p.base.Parameter;
 import org.tron.p2p.connection.message.keepalive.PingMessage;
+import org.tron.p2p.exception.P2pException;
 import org.tron.p2p.protos.Connect;
 import org.tron.p2p.protos.Discover;
 
 public class ProtoUtilTest {
+
+  private P2pConfig previousConfig;
+
+  @Before
+  public void setUp() {
+    previousConfig = Parameter.p2pConfig;
+    Parameter.p2pConfig = new P2pConfig();
+  }
+
+  @After
+  public void tearDown() {
+    Parameter.p2pConfig = previousConfig;
+  }
 
   // A field number not used by any of the messages under test, so it always parses as unknown.
   private static final int UNKNOWN_FIELD_NUMBER = 1000;
@@ -125,5 +143,18 @@ public class ProtoUtilTest {
 
     Assert.assertTrue(d2.length == 1000);
     Assert.assertTrue(d2[0] == 0);
+  }
+
+  @Test
+  public void uncompressUsesTheConfiguredLimit() throws Exception {
+    Connect.CompressMessage message =
+        ProtoUtil.compressMessage(new byte[Parameter.MAX_MESSAGE_LENGTH]);
+    Assert.assertEquals(Connect.CompressMessage.CompressType.snappy, message.getType());
+    P2pException e = Assert.assertThrows(P2pException.class,
+        () -> ProtoUtil.uncompressMessage(message));
+    Assert.assertEquals(P2pException.TypeEnum.BIG_MESSAGE, e.getType());
+
+    Parameter.p2pConfig.setMaxMessageLength(Parameter.MAX_MESSAGE_LENGTH + 1);
+    Assert.assertEquals(Parameter.MAX_MESSAGE_LENGTH, ProtoUtil.uncompressMessage(message).length);
   }
 }

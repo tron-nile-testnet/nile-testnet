@@ -13,11 +13,13 @@ import com.google.protobuf.UnknownFieldSet;
 import com.google.protobuf.UnsafeByteOperations;
 import java.util.Arrays;
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.Mockito;
 import org.tron.common.overlay.message.Message;
 import org.tron.core.capsule.BlockCapsule;
 import org.tron.core.capsule.TransactionCapsule;
+import org.tron.core.net.BlockSizeLimitRule;
 import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.protos.Protocol.Block;
 import org.tron.protos.Protocol.BlockHeader;
@@ -35,6 +37,9 @@ public class SanitizeUnknownFieldsTest {
           .addLengthDelimited(ByteString.copyFrom(new byte[1024]))
           .build())
       .build();
+
+  @Rule
+  public final BlockSizeLimitRule blockSizeLimit = new BlockSizeLimitRule();
 
   @BeforeClass
   public static void setUp() {

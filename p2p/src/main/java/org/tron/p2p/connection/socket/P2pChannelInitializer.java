@@ -3,7 +3,6 @@ package org.tron.p2p.connection.socket;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelInitializer;
-import io.netty.channel.ChannelOption;
 import io.netty.channel.DefaultMaxMessagesRecvByteBufAllocator;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.protobuf.ProtobufVarint32LengthFieldPrepender;
@@ -57,9 +56,9 @@ public class P2pChannelInitializer extends ChannelInitializer<NioSocketChannel> 
       final Channel channel = new Channel();
       channel.init(ch.pipeline(), remoteId, nodeDetectMode);
 
-      // Keep incomplete pre-HELLO frames from retaining a normal 256 KiB receive buffer.
+      // Until the handshake completes, read at most 1 KB at a time, so that a connection that
+      // stops halfway holds little memory.
       ch.config().setRecvByteBufAllocator(new P2pRecvByteBufAllocator(channel));
-      ch.config().setOption(ChannelOption.SO_RCVBUF, 256 * 1024);
 
       // Route STATUS-probe and regular peer cleanup separately.
       ch.closeFuture().addListener((ChannelFutureListener) future -> {

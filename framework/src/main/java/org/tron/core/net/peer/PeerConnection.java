@@ -25,7 +25,6 @@ import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
 import org.tron.common.math.StrictMathWrapper;
 import org.tron.common.overlay.message.Message;
-import org.tron.common.parameter.CommonParameter;
 import org.tron.common.prometheus.MetricKeys;
 import org.tron.common.prometheus.Metrics;
 import org.tron.common.utils.Pair;
@@ -37,6 +36,7 @@ import org.tron.core.config.Parameter.NetConstants;
 import org.tron.core.config.args.Args;
 import org.tron.core.metrics.MetricsKey;
 import org.tron.core.metrics.MetricsUtil;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.P2pRateLimiter;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.adv.InventoryMessage;
@@ -243,7 +243,7 @@ public class PeerConnection {
   private long clampFetchLatency(long latency) {
     // Saturation intentionally makes the >= timeout gate in FetchBlockService trigger.
     return StrictMathWrapper.max(0,
-        StrictMathWrapper.min(CommonParameter.getInstance().fetchBlockTimeout, latency));
+        StrictMathWrapper.min(BlockSizeLimit.getFetchBlockTimeout(), latency));
   }
 
   public void setBlockBothHave(BlockId blockId) {

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import lombok.Data;
+import org.tron.p2p.base.Parameter;
 import org.tron.p2p.dns.update.PublishConfig;
 import org.tron.p2p.utils.NetUtil;
 
@@ -32,6 +33,9 @@ public class P2pConfig {
   private boolean discoverEnable = true;
   private boolean disconnectionPolicyEnable = false;
   private boolean nodeDetectEnable = false;
+  // Largest message accepted after the handshake, 5 MB by default. A block is sent as one message,
+  // so when the block size limit gets close to 5 MB, raise this to at least that limit + 2 KB.
+  private int maxMessageLength = Parameter.MAX_MESSAGE_LENGTH;
 
   //dns read config
   private List<String> treeUrls = new ArrayList<>();

@@ -1,7 +1,5 @@
 package org.tron.core.net.service.sync;
 
-import static org.tron.core.config.Parameter.NetConstants.MAX_BLOCK_FETCH_PER_PEER;
-
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import java.util.ArrayList;
@@ -25,6 +23,7 @@ import org.tron.core.capsule.BlockCapsule.BlockId;
 import org.tron.core.config.args.Args;
 import org.tron.core.exception.P2pException;
 import org.tron.core.exception.P2pException.TypeEnum;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.core.net.TronNetDelegate;
 import org.tron.core.net.message.adv.BlockMessage;
 import org.tron.core.net.message.adv.FetchInvDataMessage;
@@ -242,12 +241,14 @@ public class SyncService {
   }
 
   private void startFetchSyncBlock() {
+    int maxPendingBlocks = BlockSizeLimit.getMaxPendingBlocks(maxPendingBlockSize);
+    int fetchPerPeer = BlockSizeLimit.getSyncFetchPerPeer();
     Collection<PeerConnection> activePeers = tronNetDelegate.getActivePeer();
     int reqNum = activePeers.stream()
         .mapToInt(p -> p.getSyncBlockRequested().size()).sum();
     int remainNum;
     synchronized (blockJustReceived) {
-      remainNum = maxPendingBlockSize - reqNum
+      remainNum = maxPendingBlocks - reqNum
           - blockJustReceived.size() - blockWaitToProcess.size();
     }
 
@@ -273,7 +274,7 @@ public class SyncService {
               peer.getSyncBlockRequested().put(blockId, System.currentTimeMillis());
               send.get(peer).add(blockId);
               fetchingBlockSize[0]++;
-              if (send.get(peer).size() >= MAX_BLOCK_FETCH_PER_PEER) {
+              if (send.get(peer).size() >= fetchPerPeer) {
                 break;
               }
             }

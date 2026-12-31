@@ -61,6 +61,7 @@ public class Parameter {
 
   public static final long DEFAULT_BAN_TIME = 60_000;
 
+  // Default of P2pConfig#maxMessageLength.
   public static final int MAX_MESSAGE_LENGTH = 5 * 1024 * 1024;
 
   // Reject frames declaring 1 KiB or more until the HELLO handshake completes.

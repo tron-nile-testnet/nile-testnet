@@ -1,5 +1,7 @@
 package org.tron.core.jsonrpc;
 
+import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
+import static org.tron.core.config.Parameter.ChainConstant.MAX_BLOCK_SIZE_LIMIT;
 import static org.tron.core.services.jsonrpc.JsonRpcApiUtil.TAG_PENDING_SUPPORT_ERROR;
 import static org.tron.core.services.jsonrpc.JsonRpcApiUtil.TAG_SAFE_SUPPORT_ERROR;
 import static org.tron.core.services.jsonrpc.JsonRpcApiUtil.isBlockTag;
@@ -18,6 +20,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -63,6 +66,7 @@ import org.tron.core.db.TransactionTrace;
 import org.tron.core.db2.ISession;
 import org.tron.core.exception.ContractValidateException;
 import org.tron.core.exception.ItemNotFoundException;
+import org.tron.core.exception.TronError;
 import org.tron.core.exception.jsonrpc.JsonRpcException;
 import org.tron.core.exception.jsonrpc.JsonRpcInternalException;
 import org.tron.core.exception.jsonrpc.JsonRpcInvalidParamsException;
@@ -83,6 +87,7 @@ import org.tron.core.services.jsonrpc.types.BuildArguments;
 import org.tron.core.services.jsonrpc.types.CallArguments;
 import org.tron.core.services.jsonrpc.types.TransactionReceipt;
 import org.tron.core.services.jsonrpc.types.TransactionResult;
+import org.tron.core.store.DynamicPropertiesStore;
 import org.tron.core.store.StoreFactory;
 import org.tron.core.vm.config.ConfigLoader;
 import org.tron.core.vm.config.VMConfig;
@@ -520,6 +525,51 @@ public class JsonrpcServiceTest extends BaseTest {
     } finally {
       jsonRpcServiceOnPBFT.stop();
       jsonRpcServiceOnSolidity.stop();
+    }
+  }
+
+  @Test
+  public void testServicesCheckResponseLimitAtStartup() {
+    CommonParameter parameter = CommonParameter.getInstance();
+    int savedMaxResponseSize = parameter.jsonRpcMaxResponseSize;
+    DynamicPropertiesStore store = dbManager.getDynamicPropertiesStore();
+    try {
+      // A small limit is allowed until the block size limit is raised.
+      parameter.jsonRpcMaxResponseSize = 1_000_000;
+      jsonRpcServices().forEach(this::assertStarts);
+
+      store.saveBlockSizeLimit(MAX_BLOCK_SIZE_LIMIT);
+      parameter.jsonRpcMaxResponseSize = 49_999_999;
+      jsonRpcServices().forEach(service -> {
+        TronError error = Assert.assertThrows(TronError.class, service::start);
+        Assert.assertTrue(service.stop().join());
+        Assert.assertEquals(TronError.ErrCode.PARAMETER_INIT, error.getErrCode());
+        Assert.assertEquals("node.jsonrpc.maxResponseSize is 49999999, but BLOCK_SIZE_LIMIT has "
+            + "been raised to 20000000; set it to at least 50000000", error.getMessage());
+      });
+      parameter.jsonRpcMaxResponseSize = 50_000_000;
+      jsonRpcServices().forEach(this::assertStarts);
+
+      // Zero means no limit.
+      parameter.jsonRpcMaxResponseSize = 0;
+      jsonRpcServices().forEach(this::assertStarts);
+    } finally {
+      parameter.jsonRpcMaxResponseSize = savedMaxResponseSize;
+      store.saveBlockSizeLimit(BLOCK_SIZE);
+      store.delete("HISTORY_HIGHEST_BLOCK_SIZE_LIMIT".getBytes());
+    }
+  }
+
+  private List<HttpService> jsonRpcServices() {
+    return Arrays.asList(fullNodeJsonRpcHttpService, jsonRpcServiceOnSolidity,
+        jsonRpcServiceOnPBFT);
+  }
+
+  private void assertStarts(HttpService service) {
+    try {
+      Assert.assertTrue(service.start().join());
+    } finally {
+      service.stop();
     }
   }
 

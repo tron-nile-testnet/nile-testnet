@@ -3,10 +3,13 @@ package org.tron.common.client;
 import io.grpc.LoadBalancerRegistry;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
+import io.grpc.internal.GrpcUtil;
 import io.grpc.internal.PickFirstLoadBalancerProvider;
 import org.tron.api.DatabaseGrpc;
 import org.tron.api.GrpcAPI.EmptyMessage;
 import org.tron.api.GrpcAPI.NumberMessage;
+import org.tron.common.math.StrictMathWrapper;
+import org.tron.core.net.BlockSizeLimit;
 import org.tron.protos.Protocol.Block;
 import org.tron.protos.Protocol.DynamicProperties;
 
@@ -24,6 +27,7 @@ public class DatabaseGrpcClient {
   public DatabaseGrpcClient(String host, int port) {
     channel = ManagedChannelBuilder.forAddress(host, port)
         .usePlaintext()
+        .maxInboundMessageSize(getMaxMessageSize())
         .build();
     databaseBlockingStub = DatabaseGrpc.newBlockingStub(channel);
   }
@@ -31,8 +35,16 @@ public class DatabaseGrpcClient {
   public DatabaseGrpcClient(String host) {
     channel = ManagedChannelBuilder.forTarget(host)
         .usePlaintext()
+        .maxInboundMessageSize(getMaxMessageSize())
         .build();
     databaseBlockingStub = DatabaseGrpc.newBlockingStub(channel);
+  }
+
+  // Read once per client: after BLOCK_SIZE_LIMIT is raised above 4 MB, a running SolidityNode
+  // must be restarted to fetch larger blocks.
+  private static int getMaxMessageSize() {
+    return StrictMathWrapper.max(GrpcUtil.DEFAULT_MAX_MESSAGE_SIZE,
+        BlockSizeLimit.getHistoryMaxBlockMessageSize());
   }
 
   public Block getBlock(long blockNum) {
