@@ -11,6 +11,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.security.SignatureException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -960,7 +961,7 @@ public class TransactionCapsuleTest extends BaseTest {
   }
 
   @Test
-  public void mlDsaPermissionRequiresSchemePrefixedAddress() throws Exception {
+  public void mlDsaPermissionRequiresDomainSeparatedAddress() throws Exception {
     DynamicPropertiesStore store = Mockito.mock(DynamicPropertiesStore.class);
     Mockito.when(store.isPqSchemeAllowed(PQScheme.ML_DSA_44)).thenReturn(true);
     MLDSA44 key = new MLDSA44();
@@ -971,18 +972,24 @@ public class TransactionCapsuleTest extends BaseTest {
             .setPublicKey(ByteString.copyFrom(key.getPublicKey()))
             .setSignature(ByteString.copyFrom(key.sign(txId(tx)))))
         .build();
-    ByteString untagged = ByteString.copyFrom(Hash.sha3omit12(key.getPublicKey()));
-    ByteString tagged = ByteString.copyFrom(key.getAddress());
+    byte[] pk = key.getPublicKey();
+    byte[] tagged = ByteUtil.merge(new byte[]{0x02}, pk);
+    byte[] domain = "TRON_PQ_ADDRESS".getBytes(StandardCharsets.US_ASCII);
     Permission.Builder permission = Permission.newBuilder().setThreshold(1)
-        .addKeys(Key.newBuilder().setAddress(untagged).setWeight(1));
+        .addKeys(Key.newBuilder().setWeight(1));
     List<ByteString> approved = new ArrayList<>();
-    Assert.assertThrows(PermissionException.class, () -> TransactionCapsule
-        .validatePQSignatureGetWeight(signed, permission.build(), store, approved));
-    Assert.assertTrue(approved.isEmpty());
-    permission.getKeysBuilder(0).setAddress(tagged);
+    for (byte[] input : Arrays.asList(pk, tagged, ByteUtil.merge(Hash.sha3(domain), tagged),
+        ByteUtil.merge("TRON_PQ_ADDRESS_V1".getBytes(StandardCharsets.US_ASCII), tagged))) {
+      permission.getKeysBuilder(0).setAddress(ByteString.copyFrom(Hash.sha3omit12(input)));
+      Assert.assertThrows(PermissionException.class, () -> TransactionCapsule
+          .validatePQSignatureGetWeight(signed, permission.build(), store, approved));
+      Assert.assertTrue(approved.isEmpty());
+    }
+    ByteString address = ByteString.copyFrom(key.getAddress());
+    permission.getKeysBuilder(0).setAddress(address);
     Assert.assertEquals(1L, TransactionCapsule.validatePQSignatureGetWeight(
         signed, permission.build(), store, approved));
-    Assert.assertEquals(Arrays.asList(tagged), approved);
+    Assert.assertEquals(Arrays.asList(address), approved);
   }
 
   @Test

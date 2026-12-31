@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import org.bouncycastle.util.encoders.Hex;
 import org.junit.Test;
 import org.tron.common.crypto.Hash;
 import org.tron.common.utils.StringUtil;
@@ -128,15 +129,16 @@ public class MLDSA44KatTest {
   }
 
   @Test
-  public void addressUsesSingleByteSchemePrefix() {
+  public void addressUsesTronDomainAndSingleByteScheme() {
+    byte[] prefix = Hex.decode("54524f4e5f50515f4144445245535302");
     for (KatVector v : VECTORS) {
       MLDSA44 k = new MLDSA44(v.seed);
       byte[] pk = k.getPublicKey();
-      byte[] hash = Hash.sha3(new byte[]{0x02}, pk);
+      byte[] hash = Hash.sha3(prefix, pk);
       byte[] expected = new byte[21];
       expected[0] = 0x41;
       System.arraycopy(hash, hash.length - 20, expected, 1, 20);
-      assertArrayEquals(v.label + ": address must be 0x41 ‖ Keccak-256(0x02 ‖ pk)[12..32]",
+      assertArrayEquals(v.label + ": address must be 0x41 ‖ Keccak-256(DOMAIN ‖ 0x02 ‖ pk)[12..32]",
           expected, k.getAddress());
     }
   }
@@ -144,10 +146,10 @@ public class MLDSA44KatTest {
   @Test
   public void zeroSeedAddressVector() {
     MLDSA44 key = new MLDSA44(seedFilled(0));
-    assertEquals("0113e7ee924d32bee33d79d1ebc52357536c518580dda172bf82b27f37d97de2",
+    assertEquals("f74ea5f2295ebba45eee6aa4001e0b6e552eb88b20a610b8db0417cd68ada1f9",
         hex(PQSchemeRegistry.deriveHash(PQScheme.ML_DSA_44, key.getPublicKey())));
-    assertEquals("41ebc52357536c518580dda172bf82b27f37d97de2", hex(key.getAddress()));
-    assertEquals("TXTqxXkoctQUAwRRDd8rsZdRH2av3s9dgh", StringUtil.encode58Check(key.getAddress()));
+    assertEquals("41001e0b6e552eb88b20a610b8db0417cd68ada1f9", hex(key.getAddress()));
+    assertEquals("T9ypzbe41jX7V839mTWZf7UJjGqsbr7dNg", StringUtil.encode58Check(key.getAddress()));
   }
 
   @Test
