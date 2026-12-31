@@ -1,6 +1,5 @@
 package org.tron.program;
 
-import static org.tron.core.Constant.ONE_THOUSAND;
 import static org.tron.core.config.Parameter.ChainConstant.BLOCK_PRODUCED_INTERVAL;
 
 import java.util.concurrent.ExecutorService;
@@ -175,7 +174,7 @@ public class SolidityNode implements ApplicationListener<ContextClosedEvent> {
     while (flag && !tronNetDelegate.isHitDown()) {
       try {
         long time = System.currentTimeMillis();
-        Block block = databaseGrpcClient.getBlock(blockNum, getMaxBlockMessageSize());
+        Block block = databaseGrpcClient.getBlock(blockNum);
         long num = block.getBlockHeader().getRawData().getNumber();
         if (num == blockNum) {
           logger.info("Success to get block: {}, cost: {}ms.",
@@ -196,14 +195,6 @@ public class SolidityNode implements ApplicationListener<ContextClosedEvent> {
     }
     //throw RuntimeException instead of return null to avoid NullPointException
     throw new RuntimeException("SolidityNode is closing.");
-  }
-
-  // A block is at most the highest BLOCK_SIZE_LIMIT value of this node's state plus 1,000 bytes,
-  // the bound the network layer applies. A block fetched ahead of the maintenance block that
-  // raises the value is retried until this node has processed that block.
-  private int getMaxBlockMessageSize() {
-    return (int) (chainBaseManager.getDynamicPropertiesStore().getHistoryHighestBlockSizeLimit()
-        + ONE_THOUSAND);
   }
 
   private long getLastSolidityBlockNum() {

@@ -6,11 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.tron.core.Constant.ONE_THOUSAND;
-import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
 
 import com.google.common.util.concurrent.Uninterruptibles;
 import com.google.protobuf.ByteString;
@@ -59,8 +55,6 @@ public class SolidityNodeTest extends BaseTest {
   @Resource
   SolidityNode solidityNode;
 
-  private static final int MAX_BLOCK_MESSAGE_SIZE = BLOCK_SIZE + ONE_THOUSAND;
-
   static int rpcPort = PublicMethod.chooseRandomPort();
   static int solidityHttpPort = PublicMethod.chooseRandomPort();
 
@@ -104,10 +98,10 @@ public class SolidityNodeTest extends BaseTest {
     DynamicProperties dynamicProperties = databaseGrpcClient.getDynamicProperties();
     Assert.assertNotNull(dynamicProperties);
 
-    Block genesisBlock = databaseGrpcClient.getBlock(0, MAX_BLOCK_MESSAGE_SIZE);
+    Block genesisBlock = databaseGrpcClient.getBlock(0);
     Assert.assertNotNull(genesisBlock);
     Assert.assertFalse(genesisBlock.getTransactionsList().isEmpty());
-    Block invalidBlock = databaseGrpcClient.getBlock(-1, MAX_BLOCK_MESSAGE_SIZE);
+    Block invalidBlock = databaseGrpcClient.getBlock(-1);
     Assert.assertNotNull(invalidBlock);
     try {
       databaseGrpcClient = new DatabaseGrpcClient(address, -1);
@@ -271,58 +265,25 @@ public class SolidityNodeTest extends BaseTest {
       clientField.set(solidityNode, mockClient);
 
       // Happy path: matching block returned directly.
-      Mockito.when(mockClient.getBlock(eq(7L), anyInt())).thenReturn(blockWithNum(7L));
+      Mockito.when(mockClient.getBlock(7L)).thenReturn(blockWithNum(7L));
       Block result = (Block) m.invoke(solidityNode, 7L);
       assertEquals(7L, result.getBlockHeader().getRawData().getNumber());
 
       // Null response: warn + retry, succeed on second call.
-      Mockito.when(mockClient.getBlock(eq(5L), anyInt()))
+      Mockito.when(mockClient.getBlock(5L))
           .thenReturn(null)
           .thenReturn(blockWithNum(5L));
       result = (Block) m.invoke(solidityNode, 5L);
       assertEquals(5L, result.getBlockHeader().getRawData().getNumber());
-      Mockito.verify(mockClient, Mockito.times(2)).getBlock(eq(5L), anyInt());
+      Mockito.verify(mockClient, Mockito.times(2)).getBlock(5L);
 
       // RPC exception: log + retry, succeed on second call.
-      Mockito.when(mockClient.getBlock(eq(8L), anyInt()))
+      Mockito.when(mockClient.getBlock(8L))
           .thenThrow(new RuntimeException("rpc error"))
           .thenReturn(blockWithNum(8L));
       result = (Block) m.invoke(solidityNode, 8L);
       assertEquals(8L, result.getBlockHeader().getRawData().getNumber());
     } finally {
-      clientField.set(solidityNode, orig);
-    }
-  }
-
-  /**
-   * getBlockByNum() accepts a block of at most the highest BLOCK_SIZE_LIMIT value this node has
-   * applied plus 1,000 bytes.
-   */
-  @Test(timeout = 6000)
-  public void testGetBlockByNumFollowsTheHighestBlockSize() throws Exception {
-    Method m = SolidityNode.class.getDeclaredMethod("getBlockByNum", long.class);
-    m.setAccessible(true);
-    Field clientField = getField("databaseGrpcClient");
-    Object orig = clientField.get(solidityNode);
-    DynamicPropertiesStore store = chainBaseManager.getDynamicPropertiesStore();
-    try {
-      DatabaseGrpcClient mockClient = mock(DatabaseGrpcClient.class);
-      clientField.set(solidityNode, mockClient);
-      Mockito.when(mockClient.getBlock(eq(11L), anyInt())).thenReturn(blockWithNum(11L));
-
-      m.invoke(solidityNode, 11L);
-      Mockito.verify(mockClient).getBlock(11L, MAX_BLOCK_MESSAGE_SIZE);
-
-      store.saveBlockSizeLimit(5_000_000L);
-      m.invoke(solidityNode, 11L);
-      Mockito.verify(mockClient).getBlock(11L, 5_001_000);
-
-      store.saveBlockSizeLimit(BLOCK_SIZE);
-      m.invoke(solidityNode, 11L);
-      Mockito.verify(mockClient, Mockito.times(2)).getBlock(11L, 5_001_000);
-    } finally {
-      store.saveBlockSizeLimit(BLOCK_SIZE);
-      store.delete("HISTORY_HIGHEST_BLOCK_SIZE_LIMIT".getBytes());
       clientField.set(solidityNode, orig);
     }
   }
@@ -354,7 +315,7 @@ public class SolidityNodeTest extends BaseTest {
 
     // Wrong block number returned: flag goes false → loop exits → throws.
     DatabaseGrpcClient mockClient = mock(DatabaseGrpcClient.class);
-    Mockito.when(mockClient.getBlock(eq(9L), anyInt())).thenAnswer(inv -> {
+    Mockito.when(mockClient.getBlock(9L)).thenAnswer(inv -> {
       setFlag(false);
       return blockWithNum(999L);
     });
@@ -390,7 +351,7 @@ public class SolidityNodeTest extends BaseTest {
     try {
       DatabaseGrpcClient mockClient = mock(DatabaseGrpcClient.class);
       // flag races to false inside the gRPC call — exact close() race
-      Mockito.when(mockClient.getBlock(eq(42L), anyInt())).thenAnswer(inv -> {
+      Mockito.when(mockClient.getBlock(42L)).thenAnswer(inv -> {
         setFlag(false);
         throw new RuntimeException("channel closed during shutdown");
       });
@@ -408,7 +369,7 @@ public class SolidityNodeTest extends BaseTest {
       assertTrue("Expected break without sleep (<500 ms), got " + elapsed + " ms",
           elapsed < 500);
       // No retry: exactly one gRPC call must be made.
-      Mockito.verify(mockClient, Mockito.times(1)).getBlock(eq(42L), anyInt());
+      Mockito.verify(mockClient, Mockito.times(1)).getBlock(42L);
     } finally {
       setFlag(true);
       clientField.set(solidityNode, origClient);
@@ -523,7 +484,7 @@ public class SolidityNodeTest extends BaseTest {
           .doNothing()
           .when(retryDelegate).pushVerifiedBlock(Mockito.any());
       DatabaseGrpcClient mockClient = mock(DatabaseGrpcClient.class);
-      Mockito.when(mockClient.getBlock(eq(33L), anyInt())).thenReturn(blockWithNum(33L));
+      Mockito.when(mockClient.getBlock(33L)).thenReturn(blockWithNum(33L));
       delegateField.set(solidityNode, retryDelegate);
       clientField.set(solidityNode, mockClient);
       invokeLoopProcessBlock(blockWithNum(33L));
@@ -553,7 +514,7 @@ public class SolidityNodeTest extends BaseTest {
     atomicLong("remoteBlockNum").set(2L);
 
     DatabaseGrpcClient mockClient = mock(DatabaseGrpcClient.class);
-    Mockito.when(mockClient.getBlock(eq(1L), anyInt())).thenAnswer(inv -> {
+    Mockito.when(mockClient.getBlock(1L)).thenAnswer(inv -> {
       setFlag(false);
       return blockWithNum(1L);
     });
@@ -601,7 +562,6 @@ public class SolidityNodeTest extends BaseTest {
     SolidityNode node = new SolidityNode();
     InterruptibleBlockQueue queue = new InterruptibleBlockQueue();
     getField("blockQueue").set(node, queue);
-    getField("chainBaseManager").set(node, chainBaseManager);
     getField("flag").setBoolean(node, true);
     AtomicLong id = (AtomicLong) getField("ID").get(node);
     AtomicLong remote = (AtomicLong) getField("remoteBlockNum").get(node);
@@ -619,7 +579,7 @@ public class SolidityNodeTest extends BaseTest {
       remote.set(10L);
 
       DatabaseGrpcClient putClient = mock(DatabaseGrpcClient.class);
-      Mockito.when(putClient.getBlock(eq(1L), anyInt())).thenReturn(blockWithNum(1L));
+      Mockito.when(putClient.getBlock(1L)).thenReturn(blockWithNum(1L));
       TronNetDelegate mockDelegate = mock(TronNetDelegate.class);
       Mockito.when(mockDelegate.isHitDown()).thenReturn(false);
       getField("databaseGrpcClient").set(node, putClient);
@@ -636,7 +596,7 @@ public class SolidityNodeTest extends BaseTest {
       executor.shutdownNow();
       worker.get(2, TimeUnit.SECONDS);
       assertEquals("put() must be interrupted", 0L, queue.operationInterrupted.getCount());
-      Mockito.verify(putClient).getBlock(eq(1L), anyInt());
+      Mockito.verify(putClient).getBlock(1L);
       queue.clear();
       getField("flag").setBoolean(node, true);
 
@@ -645,7 +605,7 @@ public class SolidityNodeTest extends BaseTest {
       remote.set(10L);
 
       DatabaseGrpcClient closingClient = mock(DatabaseGrpcClient.class);
-      Mockito.when(closingClient.getBlock(eq(1L), anyInt())).thenAnswer(inv -> {
+      Mockito.when(closingClient.getBlock(1L)).thenAnswer(inv -> {
         getField("flag").setBoolean(node, false); // shutdown races with this gRPC call
         throw new RuntimeException("channel closed during shutdown");
       });
@@ -653,7 +613,7 @@ public class SolidityNodeTest extends BaseTest {
 
       // Must return without throwing and without infinite retry.
       getBlockM.invoke(node);
-      Mockito.verify(closingClient).getBlock(eq(1L), anyInt());
+      Mockito.verify(closingClient).getBlock(1L);
     } finally {
       getField("flag").setBoolean(node, false);
       stopTestExecutor(executor);

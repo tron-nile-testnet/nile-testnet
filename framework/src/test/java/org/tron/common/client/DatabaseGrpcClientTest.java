@@ -1,8 +1,5 @@
 package org.tron.common.client;
 
-import static org.tron.core.Constant.ONE_THOUSAND;
-import static org.tron.core.config.Parameter.ChainConstant.BLOCK_SIZE;
-
 import com.google.protobuf.ByteString;
 import io.grpc.Server;
 import io.grpc.Status;
@@ -10,47 +7,78 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
 import java.net.InetSocketAddress;
+import org.junit.After;
 import org.junit.Assert;
+import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.tron.api.DatabaseGrpc;
 import org.tron.api.GrpcAPI.NumberMessage;
+import org.tron.core.net.BlockSizeLimitRule;
 import org.tron.protos.Protocol.Block;
 import org.tron.protos.Protocol.Transaction;
 
 public class DatabaseGrpcClientTest {
 
-  // Larger than the 4 MiB gRPC default for inbound messages.
-  private static final int BLOCK_DATA_SIZE = 5_000_000;
+  @Rule
+  public final BlockSizeLimitRule blockSizeLimit = new BlockSizeLimitRule();
 
-  @Test(timeout = 60_000)
-  public void responseLimitIsSetPerCall() throws Exception {
-    Block block = Block.newBuilder().addTransactions(Transaction.newBuilder().setRawData(
-        Transaction.raw.newBuilder().setData(ByteString.copyFrom(new byte[BLOCK_DATA_SIZE]))))
-        .build();
-    Assert.assertTrue(block.getSerializedSize() > 4 * 1024 * 1024);
-    Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+  private Server server;
+
+  @Before
+  public void startServer() throws Exception {
+    // Returns a block whose transaction data has as many bytes as the requested number.
+    server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
         .addService(new DatabaseGrpc.DatabaseImplBase() {
           @Override
           public void getBlockByNum(NumberMessage request, StreamObserver<Block> observer) {
-            observer.onNext(block);
+            observer.onNext(blockWithData((int) request.getNum()));
             observer.onCompleted();
           }
         })
         .build()
         .start();
+  }
+
+  @After
+  public void stopServer() {
+    server.shutdownNow();
+  }
+
+  @Test(timeout = 60_000)
+  public void responseLimitIsAtLeastTheGrpcDefault() {
+    DatabaseGrpcClient client = new DatabaseGrpcClient("127.0.0.1", server.getPort());
     try {
-      DatabaseGrpcClient client = new DatabaseGrpcClient("127.0.0.1", server.getPort());
-      try {
-        // A 5 MB BLOCK_SIZE_LIMIT value lets the block through; the default value does not.
-        Assert.assertEquals(block, client.getBlock(1, 5_000_000 + ONE_THOUSAND));
-        StatusRuntimeException e = Assert.assertThrows(StatusRuntimeException.class,
-            () -> client.getBlock(1, BLOCK_SIZE + ONE_THOUSAND));
-        Assert.assertEquals(Status.Code.RESOURCE_EXHAUSTED, e.getStatus().getCode());
-      } finally {
-        client.shutdown();
-      }
+      Assert.assertEquals(blockWithData(4_000_000), client.getBlock(4_000_000));
+      assertTooLarge(client, 5_000_000);
     } finally {
-      server.shutdownNow();
+      client.shutdown();
     }
+  }
+
+  @Test(timeout = 60_000)
+  public void responseLimitIsReadWhenTheClientIsCreated() {
+    DatabaseGrpcClient before = new DatabaseGrpcClient("127.0.0.1", server.getPort());
+    blockSizeLimit.set(5_000_000);
+    DatabaseGrpcClient after = new DatabaseGrpcClient("127.0.0.1:" + server.getPort());
+    try {
+      assertTooLarge(before, 5_000_000);
+      Assert.assertEquals(blockWithData(5_000_000), after.getBlock(5_000_000));
+      assertTooLarge(after, 5_001_000);
+    } finally {
+      before.shutdown();
+      after.shutdown();
+    }
+  }
+
+  private static void assertTooLarge(DatabaseGrpcClient client, int dataSize) {
+    StatusRuntimeException e = Assert.assertThrows(StatusRuntimeException.class,
+        () -> client.getBlock(dataSize));
+    Assert.assertEquals(Status.Code.RESOURCE_EXHAUSTED, e.getStatus().getCode());
+  }
+
+  private static Block blockWithData(int size) {
+    return Block.newBuilder().addTransactions(Transaction.newBuilder().setRawData(
+        Transaction.raw.newBuilder().setData(ByteString.copyFrom(new byte[size])))).build();
   }
 }
