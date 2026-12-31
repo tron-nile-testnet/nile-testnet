@@ -8,7 +8,9 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.util.Arrays;
+import org.bouncycastle.util.encoders.Hex;
 import org.junit.Test;
+import org.tron.common.utils.StringUtil;
 import org.tron.protos.Protocol.PQScheme;
 
 /**
@@ -43,6 +45,38 @@ public class PQSchemeRegistryTest {
   public void registeredSchemesContainsBothLaunchSchemes() {
     assertTrue(PQSchemeRegistry.registeredSchemes().contains(PQScheme.FN_DSA_512));
     assertTrue(PQSchemeRegistry.registeredSchemes().contains(PQScheme.ML_DSA_44));
+  }
+
+  @Test
+  public void schemeIdsAreStableAndFitInOneByte() {
+    assertEquals(0, PQScheme.UNKNOWN_PQ_SCHEME.getNumber());
+    assertEquals(1, PQScheme.FN_DSA_512.getNumber());
+    assertEquals(2, PQScheme.ML_DSA_44.getNumber());
+
+    for (PQScheme scheme : PQSchemeRegistry.registeredSchemes()) {
+      int id = scheme.getNumber();
+      assertTrue("Invalid PQ address tag for " + scheme + ": " + id, id > 0 && id <= 0xff);
+    }
+  }
+
+  @Test
+  public void nileAddressDerivationVectors() {
+    assertAddressVector(PQScheme.FN_DSA_512, 896,
+        "4b9633fb1442af6ac6b05293fedab7a4bf7a195fe46c9b167ffcb18c0491f1ff",
+        "41fedab7a4bf7a195fe46c9b167ffcb18c0491f1ff", "TZCkeXq5PCtn4NaUU4CnbH5GCPSpqJg68g");
+    assertAddressVector(PQScheme.ML_DSA_44, 1312,
+        "8e74cf20bea97bb1d14056c86b2db7a346f9a64d6abb383cd882f27844490e61",
+        "416b2db7a346f9a64d6abb383cd882f27844490e61", "TKjv55ehcdiPedpuzThoJQVjHPmUyS4B8J");
+  }
+
+  private static void assertAddressVector(PQScheme scheme, int keyLength, String digest,
+      String address, String base58) {
+    byte[] pk = new byte[keyLength];
+    Arrays.fill(pk, (byte) 0x01);
+    assertArrayEquals(Hex.decode(digest), PQSchemeRegistry.deriveHash(scheme, pk));
+    byte[] actual = PQSchemeRegistry.computeAddress(scheme, pk);
+    assertArrayEquals(Hex.decode(address), actual);
+    assertEquals(base58, StringUtil.encode58Check(actual));
   }
 
   @Test

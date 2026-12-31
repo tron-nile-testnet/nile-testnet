@@ -490,9 +490,8 @@ public class TransactionCapsule implements ProtoCapsule<Transaction> {
     }
     checkPermission(permissionId, permission, contract);
 
-    // Hybrid weight: ECDSA signatures and PQ witnesses share one threshold
-    // check. The two domains derive distinct addresses (Keccak vs SHA-256
-    // tagged with 0x41), so a key entry contributes to at most one path.
+    // ECDSA and PQ signatures share the same permission threshold.
+    // Each signer address can contribute weight only once.
     List<ByteString> approveList = new ArrayList<>();
     long weight = checkWeight(permission, transaction.getSignatureList(), hash, approveList,
         dynamicPropertiesStore.allowStrictEcdsaValidation());

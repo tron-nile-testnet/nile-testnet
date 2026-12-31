@@ -970,7 +970,7 @@ public class ProposalUtil {
         break;
       }
       case ALLOW_ML_DSA_44: {
-        if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_2_PQ1)) {
+        if (!forkController.pass(ForkBlockVersionEnum.VERSION_4_8_3_PQ2)) {
           throw new ContractValidateException("Bad chain parameter id [ALLOW_ML_DSA_44]");
         }
         if (value != 0 && value != 1) {

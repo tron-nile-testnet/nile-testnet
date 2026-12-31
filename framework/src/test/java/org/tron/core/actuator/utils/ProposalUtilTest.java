@@ -15,6 +15,7 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.function.ThrowingRunnable;
+import org.mockito.Mockito;
 import org.tron.common.BaseTest;
 import org.tron.common.TestConstants;
 import org.tron.common.utils.ByteArray;
@@ -1042,18 +1043,11 @@ public class ProposalUtilTest extends BaseTest {
 
   @Test
   public void blockVersionCheck() {
-    // Block version 40 advertises VERSION_4_8_3_PQ1: the CLOSE_EXCHANGE
-    // fork is live-ready. Activation still requires the 80% witness fork voting of
-    // VERSION_4_8_3_PQ1, and closing exchanges additionally requires a committee proposal, so
-    // the version bump alone does not change consensus behaviour.
-    Assert.assertEquals(41, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(40, ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue());
+    Assert.assertEquals(41, ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
+    Assert.assertEquals(42, Parameter.ChainConstant.BLOCK_VERSION);
     Assert.assertEquals(Parameter.ChainConstant.BLOCK_VERSION,
-        ForkBlockVersionEnum.VERSION_4_8_3_PQ1.getValue());
-    // The previous hard fork stays strictly below the advertised block version.
-    Assert.assertTrue("VERSION_4_8_2_4_PQ1 must be below BLOCK_VERSION",
-        ForkBlockVersionEnum.VERSION_4_8_2_4_PQ1.getValue()
-            < Parameter.ChainConstant.BLOCK_VERSION);
+        ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue());
   }
 
   @Test
@@ -1119,6 +1113,18 @@ public class ProposalUtilTest extends BaseTest {
   }
 
   @Test
+  public void onlyFnDsa512CanBeProposedBeforePq2() throws ContractValidateException {
+    ForkController fork = Mockito.mock(ForkController.class);
+    Mockito.when(fork.pass(ForkBlockVersionEnum.VERSION_4_8_2_PQ1)).thenReturn(true);
+    DynamicPropertiesStore store = Mockito.mock(DynamicPropertiesStore.class);
+
+    ProposalUtil.validator(store, fork, ProposalType.ALLOW_FN_DSA_512.getCode(), 1);
+    ContractValidateException thrown = assertThrows(ContractValidateException.class,
+        () -> ProposalUtil.validator(store, fork, ProposalType.ALLOW_ML_DSA_44.getCode(), 1));
+    assertEquals("Bad chain parameter id [ALLOW_ML_DSA_44]", thrown.getMessage());
+  }
+
+  @Test
   public void validateAllowMlDsa44() {
     long code = ProposalType.ALLOW_ML_DSA_44.getCode();
     ThrowingRunnable proposeZero = () -> ProposalUtil.validator(dynamicPropertiesStore, forkUtils,
@@ -1131,11 +1137,11 @@ public class ProposalUtilTest extends BaseTest {
     forkUtils.init(dbManager.getChainBaseManager());
     byte[] stats = new byte[27];
     forkUtils.getManager().getDynamicPropertiesStore()
-        .statsByVersion(ForkBlockVersionEnum.VERSION_4_8_1.getValue(), stats);
+        .statsByVersion(ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue(), stats);
     long maintenanceTimeInterval = forkUtils.getManager().getDynamicPropertiesStore()
         .getMaintenanceTimeInterval();
     long hardForkTime =
-        ((ForkBlockVersionEnum.VERSION_4_8_2_PQ1.getHardForkTime() - 1) / maintenanceTimeInterval
+        ((ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getHardForkTime() - 1) / maintenanceTimeInterval
             + 1) * maintenanceTimeInterval;
     forkUtils.getManager().getDynamicPropertiesStore()
         .saveLatestBlockHeaderTimestamp(hardForkTime - 1);
@@ -1147,7 +1153,7 @@ public class ProposalUtilTest extends BaseTest {
         .saveLatestBlockHeaderTimestamp(hardForkTime + 1);
     Arrays.fill(stats, (byte) 1);
     forkUtils.getManager().getDynamicPropertiesStore()
-        .statsByVersion(ForkBlockVersionEnum.VERSION_4_8_2_PQ1.getValue(), stats);
+        .statsByVersion(ForkBlockVersionEnum.VERSION_4_8_3_PQ2.getValue(), stats);
 
     thrown = assertThrows(ContractValidateException.class, proposeTwo);
     assertEquals("This value[ALLOW_ML_DSA_44] is only allowed to be 0 or 1", thrown.getMessage());
